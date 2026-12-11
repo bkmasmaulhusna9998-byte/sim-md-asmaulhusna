@@ -1,3 +1,57 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  --warna-utama: #0F5132;
+  --warna-aksen: #D4AF37;
+  --warna-ketiga: #0F4C5C;
+}
+
+.striping-madrasah {
+  background: linear-gradient(
+    135deg,
+    #0F5132 0%,
+    #0F5132 32%,
+    #D4AF37 32%,
+    #D4AF37 36%,
+    #0F4C5C 36%,
+    #0F4C5C 68%,
+    #D4AF37 68%,
+    #D4AF37 72%,
+    #0F5132 72%,
+    #0F5132 100%
+  );
+}
+
+.striping-header-bar {
+  height: 6px;
+  background: repeating-linear-gradient(
+    90deg,
+    #0F5132 0px,
+    #0F5132 40px,
+    #D4AF37 40px,
+    #D4AF37 52px,
+    #0F4C5C 52px,
+    #0F4C5C 92px,
+    #D4AF37 92px,
+    #D4AF37 104px
+  );
+}
+
+.tema-hijau-lembut {
+  background-color: #f0fdf4;
+  background-image: radial-gradient(#bbf7d0 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.tema-biru-emas {
+  background-color: #f0f9ff;
+  background-image: linear-gradient(120deg, rgba(15, 76, 92, 0.05) 25%, rgba(212, 175, 55, 0.08) 75%);
+}
+
+.tema-emerald-klasik {
+  background-color: #faf8f2;
+  background-image: radial-gradient(rgba(212, 175, 55, 0.25) 1px, transparent 1px);
+  background-size: 18px 18px;
+}

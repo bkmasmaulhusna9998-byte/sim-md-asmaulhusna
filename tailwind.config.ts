@@ -7,7 +7,16 @@ const config: Config = {
     "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
   ],
   theme: {
-    extend: {},
+    extend: {
+      colors: {
+        madrasah: {
+          green: "#0F5132",
+          gold: "#D4AF37",
+          blue: "#0F4C5C",
+          cream: "#F8F7F2"
+        }
+      }
+    },
   },
   plugins: [],
 };

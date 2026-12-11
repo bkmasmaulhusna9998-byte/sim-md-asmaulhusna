@@ -1,13 +1,23 @@
-# SIM MADRASAH ASMAUL HUSNA
+# SIM Madrasah Asmaul Husna (Full Version)
 
-Sistem Informasi Manajemen TPA / Madrasah Asmaul Husna (Next.js + Turso + GitHub + Netlify).
+Sistem Informasi Manajemen Madrasah Asmaul Husna berbasis Next.js 15 App Router, Drizzle ORM, Turso Cloud, dan Tailwind CSS.
 
-## Cara Upload ke GitHub & Deploy ke Netlify
-1. Ekstrak file ZIP ini (`sim-madrasah-asmaul-husna-github.zip`).
-2. Buat repository baru di GitHub (`sim-madrasah-asmaul-husna`).
-3. Klik **uploading an existing file**, lalu unggah **seluruh isi folder** `sim-madrasah-asmaul-husna` (`src`, `public`, `package.json`, `netlify.toml`, `next.config.ts`, `tailwind.config.ts`, `tsconfig.json`, `drizzle.config.ts`, `postcss.config.mjs`, `.gitignore`, `.env.example`).
-4. Masuk ke [app.netlify.com](https://app.netlify.com) -> **Add new site** -> **Import an existing project** -> pilih **GitHub** -> pilih `sim-madrasah-asmaul-husna`.
-5. Tambahkan **Environment Variables**:
-   - `TURSO_DATABASE_URL` = URL database Turso Anda
-   - `TURSO_AUTH_TOKEN` = Token database Turso Anda
-6. Klik **Deploy**.
+## Cara Menjalankan & Deploy ke Vercel
+
+1. Ekstrak file ZIP ini dan buka foldernya di VS Code.
+2. Jalankan instalasi paket:
+   ```bash
+   npm install
+   ```
+3. Salin `.env.example` menjadi `.env` dan isi `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, serta `ADMIN_MASTER_PIN`.
+4. Dorong 13 tabel database ke Turso Cloud:
+   ```bash
+   npx drizzle-kit push
+   ```
+5. Jalankan di lokal:
+   ```bash
+   npm run dev
+   ```
+6. **Login Bawaan Pertama Kali:**
+   - Username: `admin`
+   - Password: `asmaulhusna`
