@@ -48,10 +48,7 @@ export async function POST(req: NextRequest) {
         try {
           await fetch(cfg.apiUrl || "https://api.fonnte.com/send", {
             method: "POST",
-            headers: {
-              Authorization: cfg.apiToken,
-              "Content-Type": "application/json",
-            },
+            headers: { Authorization: cfg.apiToken, "Content-Type": "application/json" },
             body: JSON.stringify({ target: gid, message: broadcastText }),
           });
         } catch {}
@@ -63,8 +60,7 @@ export async function POST(req: NextRequest) {
       pengirim: `Master WA (${sender})`,
       sumber: "WHATSAPP_BOT",
       targetGrup: targets.join(", "),
-      judul,
-      isiPesan,
+      judul, isiPesan,
       statusKirim: `DIOLAH & DIKIRIM KE ${grupIds.length} GRUP`,
     });
 

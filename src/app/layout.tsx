@@ -1,9 +1,15 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "SIM Madrasah Asmaul Husna",
   description: "Sistem Informasi Manajemen Madrasah & Yayasan Pendidikan Sosial Asmaul Husna",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
 };
 
 export default function RootLayout({
@@ -13,7 +19,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="id">
-      <body className="min-h-screen bg-[#F8F7F2] text-slate-800 antialiased">
+      <body className="min-h-screen bg-[#F8F7F2] text-slate-800 antialiased overflow-x-hidden">
         <div className="striping-header-bar w-full" />
         {children}
       </body>
