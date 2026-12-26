@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/db";
+import { db, client } from "@/db";
 import {
   pengaturanSim,
   akunStaff,
@@ -17,7 +17,159 @@ import {
 } from "@/db/schema";
 import { eq, desc, and } from "drizzle-orm";
 
+export const dynamic = "force-dynamic";
+
+let tablesInitialized = false;
+
+async function initTablesIfNeeded() {
+  if (tablesInitialized) return;
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS pengaturan_sim (
+      id INTEGER PRIMARY KEY,
+      nama_madrasah TEXT DEFAULT 'MADRASAH ASMAUL HUSNA',
+      sub_judul TEXT DEFAULT 'Yayasan Pendidikan & Sosial Asmaul Husna',
+      logo_url TEXT DEFAULT '',
+      warna_utama TEXT DEFAULT '#0F5132',
+      warna_aksen TEXT DEFAULT '#D4AF37',
+      warna_ketiga TEXT DEFAULT '#0F4C5C',
+      font_family TEXT DEFAULT 'Plus Jakarta Sans',
+      border_radius TEXT DEFAULT 'rounded-2xl',
+      latar_umum TEXT DEFAULT 'striping-gold-green',
+      latar_kelas_a TEXT DEFAULT 'tema-hijau-lembut',
+      latar_kelas_b TEXT DEFAULT 'tema-biru-emas',
+      latar_kelas_c TEXT DEFAULT 'tema-emerald-klasik',
+      link_sim_masjid TEXT DEFAULT '#promosi-masjid',
+      teks_promosi_masjid TEXT DEFAULT 'Mari Dukung Program Pembangunan & Kemakmuran Masjid Asmaul Husna'
+    )`,
+    `CREATE TABLE IF NOT EXISTS akun_staff (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      id_tugas TEXT NOT NULL UNIQUE,
+      nama TEXT NOT NULL,
+      role TEXT NOT NULL,
+      wali_kelas TEXT DEFAULT '',
+      username TEXT NOT NULL UNIQUE,
+      password TEXT NOT NULL,
+      hak_akses_menu TEXT DEFAULT '["1","2","3","4","5","6","7","8"]',
+      nama_bank TEXT DEFAULT '',
+      no_rekening TEXT DEFAULT '',
+      atas_nama TEXT DEFAULT '',
+      nominal_infaq INTEGER DEFAULT 50000,
+      qris_url TEXT DEFAULT ''
+    )`,
+    `CREATE TABLE IF NOT EXISTS data_santri (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nis TEXT NOT NULL,
+      nama TEXT NOT NULL,
+      kelas TEXT NOT NULL,
+      sub_kelas TEXT DEFAULT '',
+      nama_ortu TEXT NOT NULL,
+      no_wa_ortu TEXT DEFAULT '',
+      status_infaq_bulan_ini TEXT DEFAULT 'BELUM',
+      total_poin INTEGER DEFAULT 0,
+      total_hadir INTEGER DEFAULT 0
+    )`,
+    `CREATE TABLE IF NOT EXISTS akun_orangtua (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      santri_id INTEGER NOT NULL,
+      kelas TEXT NOT NULL,
+      username TEXT NOT NULL UNIQUE,
+      password TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS jadwal_kelas (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kelas TEXT NOT NULL,
+      sub_kelas TEXT DEFAULT 'UMUM',
+      hari TEXT NOT NULL,
+      materi TEXT NOT NULL,
+      keterangan_custom TEXT DEFAULT ''
+    )`,
+    `CREATE TABLE IF NOT EXISTS presensi_capaian (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tanggal TEXT NOT NULL,
+      santri_id INTEGER NOT NULL,
+      kelas TEXT NOT NULL,
+      status_hadir TEXT NOT NULL,
+      jenis_capaian TEXT DEFAULT '',
+      iqra_jilid TEXT DEFAULT '',
+      iqra_halaman TEXT DEFAULT '',
+      iqra_baris TEXT DEFAULT '',
+      quran_juz TEXT DEFAULT '',
+      quran_surat TEXT DEFAULT '',
+      quran_ayat TEXT DEFAULT '',
+      doa_adab TEXT DEFAULT '',
+      catatan_guru TEXT DEFAULT '',
+      poin_harian INTEGER DEFAULT 0,
+      detail_poin TEXT DEFAULT ''
+    )`,
+    `CREATE TABLE IF NOT EXISTS log_poin_kelas_b (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tanggal TEXT NOT NULL,
+      santri_id INTEGER NOT NULL,
+      hadir_plus_3 INTEGER DEFAULT 0,
+      menulis_plus_10 INTEGER DEFAULT 0,
+      sholat_rapih_plus_5 INTEGER DEFAULT 0,
+      sholat_bercanda_min_10 INTEGER DEFAULT 0,
+      bercanda_belajar_min_5 INTEGER DEFAULT 0,
+      total_hari_ini INTEGER DEFAULT 0
+    )`,
+    `CREATE TABLE IF NOT EXISTS dokumentasi_kelas (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tanggal TEXT NOT NULL,
+      kelas TEXT NOT NULL,
+      judul TEXT NOT NULL,
+      deskripsi TEXT DEFAULT '',
+      foto_url TEXT DEFAULT ''
+    )`,
+    `CREATE TABLE IF NOT EXISTS pengaturan_bot_wa (
+      id INTEGER PRIMARY KEY,
+      provider TEXT DEFAULT 'fonnte',
+      api_url TEXT DEFAULT 'https://api.fonnte.com/send',
+      api_token TEXT DEFAULT '',
+      nomor_admin_wa TEXT DEFAULT '',
+      id_grup_ortu_guru TEXT DEFAULT '',
+      id_grup_guru TEXT DEFAULT '',
+      id_grup_santri_rohis TEXT DEFAULT ''
+    )`,
+    `CREATE TABLE IF NOT EXISTS pengumuman_wa (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tanggal TEXT NOT NULL,
+      pengirim TEXT NOT NULL,
+      sumber TEXT DEFAULT 'SIM',
+      target_grup TEXT NOT NULL,
+      judul TEXT NOT NULL,
+      isi_pesan TEXT NOT NULL,
+      status_kirim TEXT DEFAULT 'TERKIRIM'
+    )`,
+    `CREATE TABLE IF NOT EXISTS aduan_saran (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tanggal TEXT NOT NULL,
+      nama_pengirim TEXT DEFAULT 'Hamba Allah (Anonim)',
+      kategori TEXT NOT NULL,
+      pesan TEXT NOT NULL,
+      status TEXT DEFAULT 'Belum Dibaca',
+      catatan_pengurus TEXT DEFAULT ''
+    )`,
+    `CREATE TABLE IF NOT EXISTS sarpras_madrasah (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nama_barang TEXT NOT NULL,
+      jumlah INTEGER DEFAULT 1,
+      kondisi TEXT DEFAULT 'Baik'
+    )`,
+    `CREATE TABLE IF NOT EXISTS info_kbm (
+      id INTEGER PRIMARY KEY,
+      status_kbm TEXT DEFAULT 'AKTIF - KBM BERJALAN NORMAL',
+      jam_belajar TEXT DEFAULT '15.30 - 17.30 WIB',
+      catatan_hari_ini TEXT DEFAULT 'Mohon kehadiran santri 10 menit sebelum sholat Ashar berjamaah.'
+    )`
+  ];
+  for (const sql of statements) {
+    await client.execute(sql);
+  }
+  tablesInitialized = true;
+}
+
 async function ensureSeedData() {
+  await initTablesIfNeeded();
   const existingSim = await db.select().from(pengaturanSim).limit(1);
   if (existingSim.length === 0) await db.insert(pengaturanSim).values({ id: 1 });
   const existingKbm = await db.select().from(infoKbm).limit(1);
