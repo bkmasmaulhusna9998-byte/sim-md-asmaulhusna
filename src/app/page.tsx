@@ -6,6 +6,23 @@ import MasterSimWorkspace from "@/components/MasterSimWorkspace";
 import { DAFTAR_MENU_INTERNAL } from "@/lib/constants";
 import { normalizeDriveImageUrl } from "@/lib/drive";
 
+function formatCapaianText(pr: any): string {
+  if (!pr || pr.statusHadir !== "Masuk") return "-";
+  if (pr.jenisCapaian === "Iqra") {
+    const jilid = pr.iqraJilid || "Iqra";
+    const hal = pr.iqraHalaman ? ` Hal ${pr.iqraHalaman}` : "";
+    const baris = pr.iqraBaris ? ` (${pr.iqraBaris})` : "";
+    return `${jilid}${hal}${baris}`;
+  }
+  if (pr.jenisCapaian === "Hafalan Al-Quran") {
+    const juz = pr.quranJuz ? `${pr.quranJuz} • ` : "";
+    const surat = pr.quranSurat || "Al-Qur'an";
+    const ayat = pr.quranAyat ? ` (${pr.quranAyat})` : "";
+    return `${juz}${surat}${ayat}`;
+  }
+  return [pr.doaAdab, pr.catatanGuru].filter(Boolean).join(" — ") || pr.jenisCapaian || "-";
+}
+
 export default function HomePage() {
   const [data, setData] = useState<any>(null);
   const [mode, setMode] = useState<"UMUM" | "INTERNAL">("UMUM");
@@ -215,12 +232,7 @@ export default function HomePage() {
                     <tbody>
                       {(data.presensi || []).slice(0, 20).map((pr: any) => {
                         const s = (data.santri || []).find((x: any) => x.id === pr.santriId);
-                        const detailCapaian =
-                          pr.jenisCapaian === "Iqra"
-                            ? `${pr.iqraJilid} Hal ${pr.iqraHalaman} (${pr.iqraBaris})`
-                            : pr.jenisCapaian === "Hafalan Al-Quran"
-                            ? `${pr.quranJuz} • ${pr.quranSurat} (${pr.quranAyat})`
-                            : pr.doaAdab || pr.jenisCapaian;
+                        const detailCapaian = formatCapaianText(pr);
                         return (
                           <tr key={pr.id}>
                             <td className="p-2.5 border">{pr.tanggal}</td>
@@ -278,7 +290,7 @@ export default function HomePage() {
                   <div className="flex justify-between items-center border-b pb-3 gap-2">
                     <div>
                       <h3 className="text-base sm:text-lg font-bold text-[#0F5132]">{santriOrtu?.nama}</h3>
-                      <p className="text-xs text-slate-500">Kelas {santriOrtu?.kelas} ({santriOrtu?.subKelas})</p>
+                      <p className="text-xs text-slate-500">Kelas {santriOrtu?.kelas} ({santriOrtu?.subKelas}){santriOrtu?.kelas === "B" ? ` • Total Poin: ${santriOrtu?.totalPoin || 0} pts` : ""}</p>
                     </div>
                     <button onClick={() => setLoggedOrtu(null)} className="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-200">Keluar</button>
                   </div>
@@ -293,7 +305,7 @@ export default function HomePage() {
                     <h4 className="text-sm font-bold text-[#0F4C5C]">Riwayat Capaian Ananda:</h4>
                     {capaianOrtu.map((c: any) => (
                       <div key={c.id} className="p-3 rounded-xl border bg-slate-50 text-xs flex flex-col sm:flex-row sm:justify-between gap-1">
-                        <span><b>{c.tanggal}</b> • {c.jenisCapaian}: {c.iqraJilid} {c.iqraHalaman} {c.iqraBaris} {c.quranSurat} {c.quranAyat} {c.doaAdab}</span>
+                        <span><b>{c.tanggal}</b>{c.statusHadir === "Masuk" ? ` • ${formatCapaianText(c)}` : ""}{santriOrtu?.kelas === "B" && c.statusHadir === "Masuk" ? ` • Poin: ${c.poinHarian > 0 ? `+${c.poinHarian}` : (c.poinHarian || 0)}` : ""}</span>
                         <span className="font-bold text-[#0F5132]">{c.statusHadir}</span>
                       </div>
                     ))}
@@ -436,9 +448,9 @@ export default function HomePage() {
                   </div>
                 )}
 
-                {menuInternal === "2" && <RuangKelasWorkspace kelas="A" data={data} onRefresh={loadData} />}
-                {menuInternal === "3" && <RuangKelasWorkspace kelas="B" data={data} onRefresh={loadData} />}
-                {menuInternal === "4" && <RuangKelasWorkspace kelas="C" data={data} onRefresh={loadData} />}
+                {menuInternal === "2" && <RuangKelasWorkspace key="kelas-A" kelas="A" data={data} onRefresh={loadData} />}
+                {menuInternal === "3" && <RuangKelasWorkspace key="kelas-B" kelas="B" data={data} onRefresh={loadData} />}
+                {menuInternal === "4" && <RuangKelasWorkspace key="kelas-C" kelas="C" data={data} onRefresh={loadData} />}
 
                 {menuInternal === "5" && (
                   <div className="space-y-4">

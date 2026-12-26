@@ -190,8 +190,8 @@ export async function GET() {
       db.select().from(dataSantri),
       db.select().from(akunOrangtua),
       db.select().from(jadwalKelas),
-      db.select().from(presensiCapaian).orderBy(desc(presensiCapaian.id)).limit(250),
-      db.select().from(logPoinKelasB).orderBy(desc(logPoinKelasB.id)).limit(150),
+      db.select().from(presensiCapaian).orderBy(desc(presensiCapaian.id)).limit(500),
+      db.select().from(logPoinKelasB).orderBy(desc(logPoinKelasB.id)).limit(300),
       db.select().from(dokumentasiKelas).orderBy(desc(dokumentasiKelas.id)).limit(30),
       db.select().from(pengaturanBotWa).limit(1),
       db.select().from(pengumumanWa).orderBy(desc(pengumumanWa.id)).limit(30),
@@ -345,38 +345,112 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    if (action === "SAVE_PRESENSI_HARIAN") {
-      const { tanggal, santriId, kelas, statusHadir, jenisCapaian, iqraJilid, iqraHalaman, iqraBaris, quranJuz, quranSurat, quranAyat, doaAdab, catatanGuru, poinInput } = payload;
+    const simpanSatuPresensi = async (item: any) => {
+      const {
+        tanggal, santriId, kelas, statusHadir, jenisCapaian,
+        iqraJilid, iqraHalaman, iqraBaris,
+        quranJuz, quranSurat, quranAyat,
+        doaAdab, catatanGuru, poinInput,
+      } = item;
+      const isMasuk = statusHadir === "Masuk";
+      const isKelasB = kelas === "B";
+
+      let pHadir = 0, pMenulis = 0, pSholatRapih = 0, pSholatBercanda = 0, pBercandaBelajar = 0;
       let poinHarian = 0;
       let detailPoin = "";
-      if (kelas === "B" && poinInput) {
-        const pHadir = statusHadir === "Masuk" ? 3 : 0;
-        const pMenulis = poinInput.menulis ? 10 : 0;
-        const pSholatRapih = poinInput.sholatRapih ? 5 : 0;
-        const pSholatBercanda = poinInput.sholatBercanda ? -10 : 0;
-        const pBercandaBelajar = poinInput.bercandaBelajar ? -5 : 0;
+
+      if (isKelasB && isMasuk) {
+        const pi = poinInput || {};
+        pHadir = 3;
+        pMenulis = pi.menulis ? 10 : 0;
+        pSholatRapih = pi.sholatRapih ? 5 : 0;
+        pSholatBercanda = pi.sholatBercanda ? -10 : 0;
+        pBercandaBelajar = pi.bercandaBelajar ? -5 : 0;
         poinHarian = pHadir + pMenulis + pSholatRapih + pSholatBercanda + pBercandaBelajar;
         detailPoin = `Hadir:${pHadir}, Menulis:${pMenulis}, SholatRapih:${pSholatRapih}, SholatBercanda:${pSholatBercanda}, BercandaBelajar:${pBercandaBelajar}`;
-        await db.insert(logPoinKelasB).values({
-          tanggal, santriId, hadirPlus3: pHadir, menulisPlus10: pMenulis, sholatRapihPlus5: pSholatRapih,
-          sholatBercandaMin10: pSholatBercanda, bercandaBelajarMin5: pBercandaBelajar, totalHariIni: poinHarian,
-        });
       }
-      await db.insert(presensiCapaian).values({
-        tanggal, santriId, kelas, statusHadir, jenisCapaian: jenisCapaian || "", iqraJilid: iqraJilid || "",
-        iqraHalaman: iqraHalaman || "", iqraBaris: iqraBaris || "", quranJuz: quranJuz || "",
-        quranSurat: quranSurat || "", quranAyat: quranAyat || "", doaAdab: doaAdab || "",
-        catatanGuru: catatanGuru || "", poinHarian, detailPoin,
-      });
+
+      const recordData = {
+        tanggal,
+        santriId,
+        kelas,
+        statusHadir,
+        jenisCapaian: isMasuk ? (jenisCapaian || "") : "",
+        iqraJilid: isMasuk && jenisCapaian === "Iqra" ? (iqraJilid || "") : "",
+        iqraHalaman: isMasuk && jenisCapaian === "Iqra" ? (iqraHalaman || "") : "",
+        iqraBaris: isMasuk && jenisCapaian === "Iqra" ? (iqraBaris || "") : "",
+        quranJuz: isMasuk && jenisCapaian === "Hafalan Al-Quran" ? (quranJuz || "") : "",
+        quranSurat: isMasuk && jenisCapaian === "Hafalan Al-Quran" ? (quranSurat || "") : "",
+        quranAyat: isMasuk && jenisCapaian === "Hafalan Al-Quran" ? (quranAyat || "") : "",
+        doaAdab: isMasuk && (jenisCapaian === "Doa-Doa Harian" || jenisCapaian === "Materi Adab" || jenisCapaian === "Lainnya") ? (doaAdab || "") : "",
+        catatanGuru: isMasuk ? (catatanGuru || "") : "",
+        poinHarian: isKelasB ? poinHarian : 0,
+        detailPoin: isKelasB ? detailPoin : "",
+      };
+
+      const existingRows = await db.select().from(presensiCapaian).where(
+        and(eq(presensiCapaian.tanggal, tanggal), eq(presensiCapaian.santriId, santriId))
+      ).orderBy(desc(presensiCapaian.id)).limit(1);
+
+      let deltaHadir = isMasuk ? 1 : 0;
+      let deltaPoin = isKelasB ? poinHarian : 0;
+
+      if (existingRows.length > 0) {
+        const old = existingRows[0];
+        deltaHadir = (isMasuk ? 1 : 0) - (old.statusHadir === "Masuk" ? 1 : 0);
+        deltaPoin = isKelasB ? (poinHarian - (old.poinHarian || 0)) : 0;
+        await db.update(presensiCapaian).set(recordData).where(eq(presensiCapaian.id, old.id));
+      } else {
+        await db.insert(presensiCapaian).values(recordData);
+      }
+
+      if (isKelasB) {
+        const existingLog = await db.select().from(logPoinKelasB).where(
+          and(eq(logPoinKelasB.tanggal, tanggal), eq(logPoinKelasB.santriId, santriId))
+        ).orderBy(desc(logPoinKelasB.id)).limit(1);
+        if (isMasuk) {
+          const logData = {
+            tanggal, santriId,
+            hadirPlus3: pHadir, menulisPlus10: pMenulis, sholatRapihPlus5: pSholatRapih,
+            sholatBercandaMin10: pSholatBercanda, bercandaBelajarMin5: pBercandaBelajar,
+            totalHariIni: poinHarian,
+          };
+          if (existingLog.length > 0) {
+            await db.update(logPoinKelasB).set(logData).where(eq(logPoinKelasB.id, existingLog[0].id));
+          } else {
+            await db.insert(logPoinKelasB).values(logData);
+          }
+        } else if (existingLog.length > 0) {
+          await db.delete(logPoinKelasB).where(eq(logPoinKelasB.id, existingLog[0].id));
+        }
+      }
+
       const currentSantri = await db.select().from(dataSantri).where(eq(dataSantri.id, santriId)).limit(1);
-      if (currentSantri.length > 0) {
+      if (currentSantri.length > 0 && (deltaHadir !== 0 || deltaPoin !== 0)) {
         const s = currentSantri[0];
         await db.update(dataSantri).set({
-          totalHadir: (s.totalHadir || 0) + (statusHadir === "Masuk" ? 1 : 0),
-          totalPoin: (s.totalPoin || 0) + poinHarian,
+          totalHadir: Math.max(0, (s.totalHadir || 0) + deltaHadir),
+          totalPoin: isKelasB ? ((s.totalPoin || 0) + deltaPoin) : (s.totalPoin || 0),
         }).where(eq(dataSantri.id, santriId));
       }
+
+      return poinHarian;
+    };
+
+    if (action === "SAVE_PRESENSI_HARIAN") {
+      const poinHarian = await simpanSatuPresensi(payload);
       return NextResponse.json({ ok: true, poinHarian });
+    }
+
+    if (action === "SAVE_PRESENSI_MASSAL") {
+      const entries = Array.isArray(payload.entries) ? payload.entries : [];
+      let savedCount = 0;
+      for (const entry of entries) {
+        if (!entry?.santriId || !entry?.tanggal) continue;
+        await simpanSatuPresensi(entry);
+        savedCount++;
+      }
+      return NextResponse.json({ ok: true, savedCount });
     }
 
     if (action === "SAVE_DOKUMENTASI") {

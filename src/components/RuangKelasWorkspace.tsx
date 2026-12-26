@@ -1,5 +1,5 @@
 "use client";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import * as XLSX from "xlsx";
 import {
   HARI_MINGGUAN,
@@ -8,6 +8,74 @@ import {
   DOA_HARIAN_KELAS_A,
 } from "@/lib/constants";
 import { normalizeDriveImageUrl } from "@/lib/drive";
+
+const PILIHAN_BARIS_IQRA = [
+  "FULL 1 Halaman",
+  "Baris 1-2",
+  "Baris 1-3",
+  "Baris 1-4",
+  "Baris 1-5",
+  "Baris 1-6",
+  "Baris 1-7",
+  "Baris 2-4",
+  "Baris 3-5",
+  "Baris 4-6",
+  "Baris 4-8",
+  "Baris 5-8",
+  "Baris 6-8",
+  "Baris 1",
+  "Baris 2",
+  "Baris 3",
+  "Baris 4",
+  "Baris 5",
+  "Baris 6",
+  "Baris 7",
+  "Baris 8",
+  "MANUAL",
+];
+
+const STATUS_OPTIONS = [
+  { key: "Masuk", short: "M", activeClass: "bg-emerald-600 text-white border-emerald-600 shadow-sm", title: "Masuk" },
+  { key: "Izin", short: "I", activeClass: "bg-amber-500 text-white border-amber-500 shadow-sm", title: "Izin" },
+  { key: "Sakit", short: "S", activeClass: "bg-sky-600 text-white border-sky-600 shadow-sm", title: "Sakit" },
+  { key: "Tanpa Keterangan", short: "A", activeClass: "bg-rose-600 text-white border-rose-600 shadow-sm", title: "Tanpa Keterangan (Alpa)" },
+];
+
+function getTodayLocal(): string {
+  const now = new Date();
+  const offset = now.getTimezoneOffset() * 60000;
+  return new Date(now.getTime() - offset).toISOString().slice(0, 10);
+}
+
+function normalizeJenisFromSchedule(raw?: string): string {
+  if (!raw) return "Iqra";
+  if (raw === "Hafalan Al-Quran") return "Hafalan Al-Quran";
+  if (raw === "Doa-Doa Harian" || raw === "Materi Adab" || raw === "Lainnya") return raw;
+  return "Iqra";
+}
+
+function getCapaianSummary(st: any, defaultMateri: string): string {
+  const jenis = st.jenisCapaian || normalizeJenisFromSchedule(defaultMateri);
+  if (jenis === "Iqra") {
+    if (!st.iqraJilid && !st.iqraHalaman && !st.iqraBaris) return "";
+    const jilid = st.iqraJilid || "Iqra 1";
+    const hal = st.iqraHalaman || "1";
+    const baris = st.iqraBarisMode === "MANUAL"
+      ? (st.iqraBarisManual ? `Baris ${st.iqraBarisManual}` : "")
+      : (st.iqraBarisMode || "FULL 1 Halaman");
+    return `${jilid} • Hal ${hal}${baris ? ` (${baris})` : ""}`;
+  }
+  if (jenis === "Hafalan Al-Quran") {
+    if (!st.quranSurat && !st.quranAyat && !st.quranFull) return "";
+    const surat = st.quranSurat || "An-Naba";
+    const juz = st.quranJuz ? `${st.quranJuz} • ` : "";
+    const ayat = st.quranFull ? "FULL 1 Surat" : (st.quranAyat ? `Ayat ${st.quranAyat}` : "");
+    return `${juz}${surat}${ayat ? ` (${ayat})` : ""}`;
+  }
+  const doa = st.doaAdab || "";
+  const cat = st.catatanGuru || "";
+  return [doa, cat].filter(Boolean).join(" — ");
+}
 
 export default function RuangKelasWorkspace({
   kelas,
@@ -18,11 +86,14 @@ export default function RuangKelasWorkspace({
   data: any;
   onRefresh: () => void;
 }) {
+  const isKelasB = kelas === "B";
   const [subMenu, setSubMenu] = useState<string>("presensi");
-  const [tanggal, setTanggal] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [tanggal, setTanggal] = useState<string>(getTodayLocal());
   const [filterSubA, setFilterSubA] = useState<string>("SEMUA");
-  const [savingId, setSavingId] = useState<number | null>(null);
+  const [savingAll, setSavingAll] = useState<boolean>(false);
+  const [saveMsg, setSaveMsg] = useState<string>("");
   const [formState, setFormState] = useState<Record<number, any>>({});
+  const [expandedMap, setExpandedMap] = useState<Record<number, boolean>>({});
   const [subKelasJadwal, setSubKelasJadwal] = useState<string>(kelas === "A" ? "A Kecil" : "UMUM");
   const [sheetUrl, setSheetUrl] = useState("");
   const [importing, setImporting] = useState(false);
@@ -34,14 +105,14 @@ export default function RuangKelasWorkspace({
   const latarClass =
     kelas === "A" ? data?.sim?.latarKelasA : kelas === "B" ? data?.sim?.latarKelasB : data?.sim?.latarKelasC;
 
-  const santriKelas = (data?.santri || []).filter((s: any) => {
-    if (s.kelas !== kelas) return false;
+  const allSantriKelas = (data?.santri || []).filter((s: any) => s.kelas === kelas);
+  const santriKelas = allSantriKelas.filter((s: any) => {
     if (kelas === "A" && filterSubA !== "SEMUA") return (s.subKelas || "A Kecil") === filterSubA;
     return true;
   });
 
   const hariNames = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
-  const hariIni = hariNames[new Date(tanggal).getDay()] || "Senin";
+  const hariIni = hariNames[new Date(`${tanggal}T12:00:00`).getDay()] || "Senin";
 
   const getJadwalSantri = (subKelas?: string) => {
     const targetSub = kelas === "A" ? subKelas || "A Kecil" : "UMUM";
@@ -52,49 +123,174 @@ export default function RuangKelasWorkspace({
     return kelas === "C" ? "Hafalan Al-Quran" : "Iqra";
   };
 
-  const updateRow = (santriId: number, patch: any) => {
-    setFormState((prev) => ({ ...prev, [santriId]: { ...(prev[santriId] || {}), ...patch } }));
-  };
+  // Sinkronisasi state awal dari data tersimpan pada tanggal & kelas terpilih
+  useEffect(() => {
+    const nextState: Record<number, any> = {};
+    const presensiHari = (data?.presensi || []).filter(
+      (p: any) => p.kelas === kelas && p.tanggal === tanggal
+    );
+    const poinHariB = isKelasB
+      ? (data?.poinB || []).filter((p: any) => p.tanggal === tanggal)
+      : [];
 
-  const toggleBarisIqra = (santriId: number, baris: string) => {
-    const cur = formState[santriId]?.iqraBaris || [];
-    if (cur === "FULL") {
-      updateRow(santriId, { iqraBaris: [baris] });
-      return;
+    for (const s of allSantriKelas) {
+      const existing = presensiHari.find((p: any) => p.santriId === s.id);
+      const existingPoin = poinHariB.find((p: any) => p.santriId === s.id);
+      const jadwalDefault = getJadwalSantri(s.subKelas);
+
+      if (existing) {
+        const rawBaris = existing.iqraBaris || "FULL 1 Halaman";
+        const isPresetBaris = PILIHAN_BARIS_IQRA.includes(rawBaris) && rawBaris !== "MANUAL";
+        nextState[s.id] = {
+          alreadySaved: true,
+          statusHadir: existing.statusHadir || "Masuk",
+          jenisCapaian: existing.jenisCapaian || normalizeJenisFromSchedule(jadwalDefault),
+          iqraJilid: existing.iqraJilid || "Iqra 1",
+          iqraHalaman: existing.iqraHalaman || "1",
+          iqraBarisMode: isPresetBaris ? rawBaris : "MANUAL",
+          iqraBarisManual: isPresetBaris ? "" : rawBaris.replace(/^Baris\s*/i, ""),
+          quranJuz: existing.quranJuz || "Juz 30",
+          quranSurat: existing.quranSurat || "An-Naba",
+          quranFull: existing.quranAyat === "FULL 1 Surat",
+          quranAyat: existing.quranAyat === "FULL 1 Surat" ? "" : (existing.quranAyat || ""),
+          doaAdab: existing.doaAdab || DOA_HARIAN_KELAS_A[0],
+          catatanGuru: existing.catatanGuru || "",
+          poinInput: isKelasB
+            ? {
+                menulis: (existingPoin?.menulisPlus10 || 0) > 0,
+                sholatRapih: (existingPoin?.sholatRapihPlus5 || 0) > 0,
+                sholatBercanda: (existingPoin?.sholatBercandaMin10 || 0) < 0,
+                bercandaBelajar: (existingPoin?.bercandaBelajarMin5 || 0) < 0,
+              }
+            : null,
+        };
+      } else {
+        nextState[s.id] = {
+          alreadySaved: false,
+          statusHadir: "Masuk",
+          jenisCapaian: normalizeJenisFromSchedule(jadwalDefault),
+          iqraJilid: "Iqra 1",
+          iqraHalaman: "1",
+          iqraBarisMode: "FULL 1 Halaman",
+          iqraBarisManual: "",
+          quranJuz: "Juz 30",
+          quranSurat: "An-Naba",
+          quranFull: false,
+          quranAyat: "",
+          doaAdab: DOA_HARIAN_KELAS_A[0],
+          catatanGuru: "",
+          poinInput: isKelasB ? {} : null,
+        };
+      }
     }
-    const arr: string[] = Array.isArray(cur) ? cur : [];
-    const next = arr.includes(baris) ? arr.filter((b) => b !== baris) : [...arr, baris];
-    updateRow(santriId, { iqraBaris: next });
+    setFormState(nextState);
+    setExpandedMap({});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tanggal, kelas, data?.presensi, data?.poinB, data?.santri?.length, data?.jadwal]);
+
+  useEffect(() => {
+    setSaveMsg("");
+  }, [tanggal, kelas]);
+
+  const updateRow = (santriId: number, patch: any) => {
+    setSaveMsg("");
+    setFormState((prev) => ({
+      ...prev,
+      [santriId]: { ...(prev[santriId] || { statusHadir: "Masuk", poinInput: isKelasB ? {} : null }), ...patch },
+    }));
   };
 
-  const simpanPresensiSantri = async (s: any) => {
-    setSavingId(s.id);
-    const st = formState[s.id] || {};
-    const jadwalMateri = getJadwalSantri(s.subKelas);
-    await fetch("/api/sim", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "SAVE_PRESENSI_HARIAN",
-        payload: {
-          tanggal, santriId: s.id, kelas,
-          statusHadir: st.statusHadir || "Masuk",
-          jenisCapaian: jadwalMateri,
-          iqraJilid: st.iqraJilid || "Iqra 1",
-          iqraHalaman: st.iqraHalaman || "1",
-          iqraBaris: st.iqraBaris === "FULL" ? "FULL 1 Halaman" : Array.isArray(st.iqraBaris) ? `Baris ${st.iqraBaris.join(",")}` : "",
-          quranJuz: st.quranJuz || "Juz 30",
-          quranSurat: st.quranSurat || "An-Naba",
-          quranAyat: st.quranFull ? "FULL 1 Surat" : st.quranAyat || "1-5",
-          doaAdab: st.doaAdab || "",
-          catatanGuru: st.catatanGuru || "",
-          poinInput: kelas === "B" ? st.poinInput || {} : null,
-        },
-      }),
+  const setStatusSantri = (santriId: number, status: string) => {
+    updateRow(santriId, { statusHadir: status });
+    if (status !== "Masuk") {
+      setExpandedMap((prev) => ({ ...prev, [santriId]: false }));
+    }
+  };
+
+  const toggleExpand = (santriId: number) => {
+    setExpandedMap((prev) => ({ ...prev, [santriId]: !prev[santriId] }));
+  };
+
+  const tandaiSemuaMasuk = () => {
+    setSaveMsg("");
+    setFormState((prev) => {
+      const next = { ...prev };
+      for (const s of santriKelas) {
+        next[s.id] = {
+          ...(next[s.id] || {
+            iqraJilid: "Iqra 1",
+            iqraHalaman: "1",
+            iqraBarisMode: "FULL 1 Halaman",
+            quranJuz: "Juz 30",
+            quranSurat: "An-Naba",
+            doaAdab: DOA_HARIAN_KELAS_A[0],
+            poinInput: isKelasB ? {} : null,
+          }),
+          statusHadir: "Masuk",
+        };
+      }
+      return next;
     });
-    setSavingId(null);
-    onRefresh();
-    alert(`Presensi & capaian ${s.nama} berhasil disimpan!`);
+  };
+
+  const simpanSemuaPresensi = async () => {
+    if (santriKelas.length === 0) return;
+    setSavingAll(true);
+    setSaveMsg("");
+
+    const entries = santriKelas.map((s: any) => {
+      const defaultMateri = getJadwalSantri(s.subKelas);
+      const st = formState[s.id] || { statusHadir: "Masuk" };
+      const statusHadir = st.statusHadir || "Masuk";
+      const jenisCapaian = statusHadir === "Masuk"
+        ? (st.jenisCapaian || normalizeJenisFromSchedule(defaultMateri))
+        : "";
+      const iqraBaris = st.iqraBarisMode === "MANUAL"
+        ? (st.iqraBarisManual?.trim() ? `Baris ${st.iqraBarisManual.trim()}` : "")
+        : (st.iqraBarisMode || "FULL 1 Halaman");
+
+      return {
+        tanggal,
+        santriId: s.id,
+        kelas,
+        statusHadir,
+        jenisCapaian,
+        iqraJilid: st.iqraJilid || "Iqra 1",
+        iqraHalaman: st.iqraHalaman || "1",
+        iqraBaris,
+        quranJuz: st.quranJuz || "Juz 30",
+        quranSurat: st.quranSurat || "An-Naba",
+        quranAyat: st.quranFull ? "FULL 1 Surat" : (st.quranAyat?.trim() || ""),
+        doaAdab: st.doaAdab || DOA_HARIAN_KELAS_A[0],
+        catatanGuru: st.catatanGuru || "",
+        poinInput: isKelasB && statusHadir === "Masuk" ? (st.poinInput || {}) : null,
+      };
+    });
+
+    try {
+      const res = await fetch("/api/sim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "SAVE_PRESENSI_MASSAL",
+          payload: { entries },
+        }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        onRefresh();
+        const countM = entries.filter((e: any) => e.statusHadir === "Masuk").length;
+        const countI = entries.filter((e: any) => e.statusHadir === "Izin").length;
+        const countS = entries.filter((e: any) => e.statusHadir === "Sakit").length;
+        const countA = entries.filter((e: any) => e.statusHadir === "Tanpa Keterangan").length;
+        setSaveMsg(`Tersimpan (${entries.length} santri) — M: ${countM}, I: ${countI}, S: ${countS}, A: ${countA}`);
+      } else {
+        alert(json.error || "Gagal menyimpan presensi.");
+      }
+    } catch {
+      alert("Terjadi gangguan koneksi saat menyimpan presensi.");
+    }
+    setSavingAll(false);
   };
 
   const downloadTemplateExcel = () => {
@@ -158,6 +354,11 @@ export default function RuangKelasWorkspace({
     setImporting(false);
   };
 
+  const countHadir = santriKelas.filter((s: any) => (formState[s.id]?.statusHadir || "Masuk") === "Masuk").length;
+  const countIzin = santriKelas.filter((s: any) => formState[s.id]?.statusHadir === "Izin").length;
+  const countSakit = santriKelas.filter((s: any) => formState[s.id]?.statusHadir === "Sakit").length;
+  const countAlpa = santriKelas.filter((s: any) => formState[s.id]?.statusHadir === "Tanpa Keterangan").length;
+
   const urutPoinB = [...santriKelas].sort((a, b) => (b.totalPoin || 0) - (a.totalPoin || 0));
   const top3Poin = urutPoinB.slice(0, 3);
   const top3Hadir = [...santriKelas].sort((a, b) => (b.totalHadir || 0) - (a.totalHadir || 0)).slice(0, 3);
@@ -165,22 +366,24 @@ export default function RuangKelasWorkspace({
 
   const subMenus = [
     { id: "presensi", label: "1. Presensi & Capaian" },
-    ...(kelas === "B" ? [{ id: "klasemen", label: "2. Klasemen Point" }] : []),
-    { id: "jadwal", label: `${kelas === "B" ? "3" : "2"}. Atur Jadwal` },
-    { id: "santri", label: `${kelas === "B" ? "4" : "3"}. Data Santri` },
-    { id: "dokumentasi", label: `${kelas === "B" ? "5" : "4"}. Dokumentasi` },
+    ...(isKelasB ? [{ id: "klasemen", label: "2. Klasemen Point" }] : []),
+    { id: "jadwal", label: `${isKelasB ? "3" : "2"}. Atur Jadwal` },
+    { id: "santri", label: `${isKelasB ? "4" : "3"}. Data Santri` },
+    { id: "dokumentasi", label: `${isKelasB ? "5" : "4"}. Dokumentasi` },
   ];
 
+  const jadwalUtamaHariIni = getJadwalSantri(kelas === "A" ? (filterSubA === "SEMUA" ? "A Kecil" : filterSubA) : "UMUM");
+
   return (
-    <div className={`p-3.5 sm:p-5 ${radius} ${latarClass} border border-slate-200 shadow-sm space-y-4 sm:space-y-5`}>
-      {/* Header Ruang Kelas - Responsif HP/Tablet/PC */}
+    <div className={`p-3.5 sm:p-5 ${radius} ${latarClass} border border-slate-200 shadow-sm space-y-4`}>
+      {/* Header Ruang Kelas */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3.5">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#0F5132] text-white">
             Ruang Wali Kelas {kelas}
           </span>
           <h2 className="text-lg sm:text-2xl font-bold text-[#0F4C5C] mt-1 leading-tight">
-            Manajemen Kelas {kelas} {kelas === "B" ? "— Sistem Point" : ""}
+            Manajemen Kelas {kelas} {isKelasB ? "— Sistem Point" : ""}
           </h2>
         </div>
 
@@ -196,7 +399,7 @@ export default function RuangKelasWorkspace({
       </div>
 
       {/* Navigasi Sub-Menu */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+      <div className={`grid grid-cols-2 ${isKelasB ? "sm:grid-cols-3 lg:grid-cols-5" : "sm:grid-cols-4"} gap-2`}>
         {subMenus.map((m) => (
           <button
             key={m.id}
@@ -212,126 +415,247 @@ export default function RuangKelasWorkspace({
         ))}
       </div>
 
-      {/* SUB-MENU 1: PRESENSI & CAPAIAN */}
+      {/* SUB-MENU 1: PRESENSI RINGKAS & SIMPEL */}
       {subMenu === "presensi" && (
-        <div className="space-y-3.5">
-          {kelas === "A" && (
-            <div className="flex flex-wrap gap-2">
-              {["SEMUA", "A Kecil", "A Besar"].map((sub) => (
-                <button
-                  key={sub}
-                  onClick={() => setFilterSubA(sub)}
-                  className={`px-3.5 py-1.5 text-xs font-bold rounded-full border ${
-                    filterSubA === sub ? "bg-[#0F4C5C] text-white border-[#0F4C5C]" : "bg-white text-slate-600"
-                  }`}
-                >
-                  {sub === "SEMUA" ? "Semua Kelas A" : `Kelas ${sub}`}
-                </button>
-              ))}
+        <div className="space-y-3">
+          {/* Baris Filter + Kontrol Cepat */}
+          <div className="bg-white px-3.5 py-2.5 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                <span className="font-bold text-[#0F4C5C]">Jadwal {hariIni}: {jadwalUtamaHariIni}</span>
+                <span className="text-slate-400">•</span>
+                <span className="text-slate-500">
+                  <b>M</b>=Masuk &nbsp;<b>I</b>=Izin &nbsp;<b>S</b>=Sakit &nbsp;<b>A</b>=Alpa
+                </span>
+              </div>
+              {kelas === "A" && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {["SEMUA", "A Kecil", "A Besar"].map((sub) => (
+                    <button
+                      key={sub}
+                      type="button"
+                      onClick={() => setFilterSubA(sub)}
+                      className={`px-2.5 py-1 text-[11px] font-bold rounded-full border ${
+                        filterSubA === sub ? "bg-[#0F4C5C] text-white border-[#0F4C5C]" : "bg-slate-50 text-slate-600 border-slate-200"
+                      }`}
+                    >
+                      {sub === "SEMUA" ? "Semua A" : sub}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {santriKelas.length > 0 && (
+              <button
+                type="button"
+                onClick={tandaiSemuaMasuk}
+                className="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-50 text-[#0F5132] border border-emerald-300 hover:bg-emerald-100 whitespace-nowrap self-start sm:self-center"
+              >
+                ✓ Tandai Semua Masuk
+              </button>
+            )}
+          </div>
+
+          {saveMsg && (
+            <div className="bg-emerald-50 border border-emerald-300 text-emerald-900 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-between gap-2">
+              <span>✓ {saveMsg}</span>
+              <button type="button" onClick={() => setSaveMsg("")} className="text-emerald-700 text-xs underline">Tutup</button>
             </div>
           )}
 
-          <div className="space-y-3">
-            {santriKelas.length === 0 ? (
-              <div className="bg-white p-6 rounded-xl text-center text-sm text-slate-500 border">
-                Belum ada santri di Kelas {kelas}. Tambahkan di sub-menu <b>Data Santri</b>.
-              </div>
-            ) : (
-              santriKelas.map((s: any, idx: number) => {
-                const st = formState[s.id] || { statusHadir: "Masuk", poinInput: {} };
-                const materiHariIni = getJadwalSantri(s.subKelas);
+          {/* Daftar Ringkas 1 Baris per Santri */}
+          {santriKelas.length === 0 ? (
+            <div className="bg-white p-6 rounded-xl text-center text-sm text-slate-500 border">
+              Belum ada santri di Kelas {kelas}. Tambahkan di sub-menu <b>Data Santri</b>.
+            </div>
+          ) : (
+            <div className={`bg-white ${radius} border border-slate-200 divide-y divide-slate-200 overflow-hidden shadow-sm`}>
+              {santriKelas.map((s: any, idx: number) => {
+                const defaultMateri = getJadwalSantri(s.subKelas);
+                const st = formState[s.id] || {
+                  statusHadir: "Masuk",
+                  jenisCapaian: normalizeJenisFromSchedule(defaultMateri),
+                  iqraJilid: "Iqra 1",
+                  iqraHalaman: "1",
+                  iqraBarisMode: "FULL 1 Halaman",
+                  iqraBarisManual: "",
+                  quranJuz: "Juz 30",
+                  quranSurat: "An-Naba",
+                  quranFull: false,
+                  quranAyat: "",
+                  doaAdab: DOA_HARIAN_KELAS_A[0],
+                  catatanGuru: "",
+                  poinInput: isKelasB ? {} : null,
+                };
+                const status = st.statusHadir || "Masuk";
+                const isMasuk = status === "Masuk";
+                const isOpen = isMasuk && !!expandedMap[s.id];
+                const jenisAktif = st.jenisCapaian || normalizeJenisFromSchedule(defaultMateri);
                 const pIn = st.poinInput || {};
-                const previewPoinB =
-                  (st.statusHadir === "Masuk" ? 3 : 0) +
-                  (pIn.menulis ? 10 : 0) +
-                  (pIn.sholatRapih ? 5 : 0) +
-                  (pIn.sholatBercanda ? -10 : 0) +
-                  (pIn.bercandaBelajar ? -5 : 0);
+                const previewPoinB = isKelasB && isMasuk
+                  ? 3 + (pIn.menulis ? 10 : 0) + (pIn.sholatRapih ? 5 : 0) + (pIn.sholatBercanda ? -10 : 0) + (pIn.bercandaBelajar ? -5 : 0)
+                  : 0;
+                const summary = isMasuk ? getCapaianSummary(st, defaultMateri) : "";
 
                 return (
-                  <div key={s.id} className={`bg-white p-3.5 sm:p-4 ${radius} border border-slate-200 shadow-sm space-y-3`}>
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                      <div>
-                        <span className="text-[11px] font-bold text-[#0F5132] bg-emerald-50 px-2 py-0.5 rounded">
-                          #{idx + 1} • {s.subKelas || `Kelas ${kelas}`}
-                        </span>
-                        <h3 className="text-base sm:text-lg font-bold text-slate-900 mt-0.5">{s.nama}</h3>
-                        <p className="text-xs text-slate-500">
-                          Jadwal ({hariIni}): <b className="text-[#0F4C5C]">{materiHariIni}</b>
-                          {kelas === "B" && (
-                            <span className="block sm:inline sm:ml-2 font-bold text-amber-700">
-                              • Total Poin: {s.totalPoin || 0} pts
+                  <div key={s.id} className="px-3.5 py-2.5 sm:px-4 sm:py-3 hover:bg-slate-50/60 transition">
+                    {/* Baris Utama Ringkas */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="text-xs font-bold text-slate-400">{idx + 1}.</span>
+                          <span className="text-sm sm:text-[15px] font-bold text-slate-900 truncate">{s.nama}</span>
+                          {kelas === "A" && s.subKelas && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-[#0F5132] border border-emerald-200">
+                              {s.subKelas}
                             </span>
                           )}
-                        </p>
+                          {isKelasB && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                              {s.totalPoin || 0} pts
+                            </span>
+                          )}
+                          {st.alreadySaved && (
+                            <span className="text-[10px] font-semibold text-emerald-700" title="Sudah tersimpan pada tanggal ini">●</span>
+                          )}
+                        </div>
+
+                        {/* Baris Aksi Mini / Status */}
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px]">
+                          {!isMasuk ? (
+                            <span className="text-slate-500 italic">
+                              Status: <b>{status}</b> (tidak perlu isi capaian)
+                            </span>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => toggleExpand(s.id)}
+                                className="font-bold text-[#0F4C5C] hover:text-[#0F5132] inline-flex items-center gap-1"
+                              >
+                                <span>
+                                  {isOpen
+                                    ? "▲ Tutup"
+                                    : isKelasB
+                                    ? "✎ Isi Capaian & Poin ▼"
+                                    : jenisAktif === "Iqra"
+                                    ? "✎ Isi Iqra ▼"
+                                    : jenisAktif === "Hafalan Al-Quran"
+                                    ? "✎ Isi Al-Qur'an ▼"
+                                    : "✎ Isi Capaian ▼"}
+                                </span>
+                              </button>
+                              {isKelasB && (
+                                <span className="font-bold px-1.5 py-0.5 rounded-full bg-[#0F5132] text-[#D4AF37] text-[10px]">
+                                  Hari ini: {previewPoinB > 0 ? `+${previewPoinB}` : previewPoinB}
+                                </span>
+                              )}
+                              {summary && !isOpen && (
+                                <span className="text-slate-500 truncate max-w-[230px] sm:max-w-xs">
+                                  {summary}
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
-                        {[
-                          { label: "Masuk", color: "bg-emerald-600 text-white" },
-                          { label: "Izin", color: "bg-amber-500 text-white" },
-                          { label: "Sakit", color: "bg-sky-600 text-white" },
-                          { label: "Tanpa Keterangan", color: "bg-rose-600 text-white" },
-                        ].map((opt) => {
-                          const active = (st.statusHadir || "Masuk") === opt.label;
+                      {/* 4 Tombol Kompak M / I / S / A */}
+                      <div className="flex items-center gap-1 shrink-0">
+                        {STATUS_OPTIONS.map((opt) => {
+                          const active = status === opt.key;
                           return (
                             <button
-                              key={opt.label}
+                              key={opt.key}
                               type="button"
-                              onClick={() => updateRow(s.id, { statusHadir: opt.label })}
-                              className={`px-2.5 py-2 text-xs font-bold rounded-lg border transition text-center ${
-                                active ? `${opt.color} border-transparent shadow` : "bg-slate-50 text-slate-700 border-slate-200"
+                              title={opt.title}
+                              onClick={() => setStatusSantri(s.id, opt.key)}
+                              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg border text-xs font-extrabold transition ${
+                                active
+                                  ? opt.activeClass
+                                  : "bg-white text-slate-600 border-slate-200 hover:border-slate-400"
                               }`}
                             >
-                              {opt.label}
+                              {opt.short}
                             </button>
                           );
                         })}
                       </div>
                     </div>
 
-                    {kelas === "B" && (
-                      <div className="bg-amber-50/70 border border-amber-200 p-3 rounded-xl space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[11px] font-bold text-amber-900 uppercase">
-                            Point Harian (Masuk otomatis +3)
-                          </span>
-                          <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-[#0F5132] text-[#D4AF37]">
-                            Hari Ini: {previewPoinB > 0 ? `+${previewPoinB}` : previewPoinB}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-2">
+                    {/* Panel Expandable (Hanya muncul saat M & diklik) */}
+                    {isOpen && (
+                      <div className="mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                        {/* Poin Harian — KHUSUS KELAS B */}
+                        {isKelasB && (
+                          <div className="bg-amber-50/80 border border-amber-200 p-2.5 rounded-lg space-y-1.5">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="font-bold text-amber-900">Point Harian (Masuk otomatis +3)</span>
+                              <span className="font-extrabold text-[#0F5132]">
+                                Total: {previewPoinB > 0 ? `+${previewPoinB}` : previewPoinB}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {[
+                                { key: "menulis", label: "Menulis +10", pos: true },
+                                { key: "sholatRapih", label: "Sholat Rapih +5", pos: true },
+                                { key: "sholatBercanda", label: "Sholat Bercanda -10", pos: false },
+                                { key: "bercandaBelajar", label: "Ganggu -5", pos: false },
+                              ].map((item) => {
+                                const checked = !!pIn[item.key];
+                                return (
+                                  <button
+                                    key={item.key}
+                                    type="button"
+                                    onClick={() => updateRow(s.id, { poinInput: { ...pIn, [item.key]: !checked } })}
+                                    className={`px-2.5 py-1.5 text-[11px] font-bold rounded-lg border transition ${
+                                      checked
+                                        ? item.pos
+                                          ? "bg-emerald-700 text-white border-emerald-700"
+                                          : "bg-rose-700 text-white border-rose-700"
+                                        : "bg-white text-slate-700 border-slate-300"
+                                    }`}
+                                  >
+                                    {checked ? "✓ " : ""}{item.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Pilihan Cepat Jenis Materi (bisa ganti Iqra / Al-Qur'an / Doa di Kelas C dkk.) */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-semibold text-slate-500 mr-1">Materi:</span>
                           {[
-                            { key: "menulis", label: "Menulis Rapih (+10)", pos: true },
-                            { key: "sholatRapih", label: "Sholat Rapih (+5)", pos: true },
-                            { key: "sholatBercanda", label: "Sholat Bercanda (-10)", pos: false },
-                            { key: "bercandaBelajar", label: "Ganggu Belajar (-5)", pos: false },
-                          ].map((item) => {
-                            const checked = !!pIn[item.key];
+                            { id: "Iqra", label: "Iqra" },
+                            { id: "Hafalan Al-Quran", label: "Al-Qur'an" },
+                            { id: "Doa-Doa Harian", label: "Doa / Adab" },
+                          ].map((mat) => {
+                            const active =
+                              mat.id === "Doa-Doa Harian"
+                                ? jenisAktif !== "Iqra" && jenisAktif !== "Hafalan Al-Quran"
+                                : jenisAktif === mat.id;
                             return (
                               <button
-                                key={item.key}
+                                key={mat.id}
                                 type="button"
-                                onClick={() => updateRow(s.id, { poinInput: { ...pIn, [item.key]: !checked } })}
-                                className={`px-3 py-2 text-xs font-bold rounded-lg border transition text-left sm:text-center ${
-                                  checked
-                                    ? item.pos ? "bg-emerald-700 text-white border-emerald-700" : "bg-rose-700 text-white border-rose-700"
-                                    : "bg-white text-slate-700 border-slate-300"
+                                onClick={() => updateRow(s.id, { jenisCapaian: mat.id })}
+                                className={`px-2.5 py-1 text-[11px] font-bold rounded-full border transition ${
+                                  active
+                                    ? "bg-[#0F4C5C] text-white border-[#0F4C5C]"
+                                    : "bg-white text-slate-600 border-slate-300 hover:border-[#0F4C5C]"
                                 }`}
                               >
-                                {checked ? "✓ " : "+ "}{item.label}
+                                {mat.label}
                               </button>
                             );
                           })}
                         </div>
-                      </div>
-                    )}
 
-                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2.5">
-                      {materiHariIni === "Libur" ? (
-                        <p className="text-xs font-semibold text-slate-500">Jadwal hari ini diatur <b>Libur</b>.</p>
-                      ) : materiHariIni === "Iqra" ? (
-                        <div className="space-y-2.5">
+                        {/* Form Capaian Simpel */}
+                        {jenisAktif === "Iqra" ? (
                           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
                             <select
                               value={st.iqraJilid || "Iqra 1"}
@@ -351,116 +675,129 @@ export default function RuangKelasWorkspace({
                                 <option key={hal} value={hal}>Hal {hal}</option>
                               ))}
                             </select>
+                            <select
+                              value={st.iqraBarisMode || "FULL 1 Halaman"}
+                              onChange={(e) => updateRow(s.id, { iqraBarisMode: e.target.value })}
+                              className="col-span-2 sm:col-span-1 px-2.5 py-2 text-xs font-bold rounded-lg border bg-white w-full sm:w-auto"
+                            >
+                              {PILIHAN_BARIS_IQRA.map((b) => (
+                                <option key={b} value={b}>
+                                  {b === "FULL 1 Halaman" ? "★ FULL 1 Halaman" : b === "MANUAL" ? "Ketik baris manual..." : b}
+                                </option>
+                              ))}
+                            </select>
+                            {st.iqraBarisMode === "MANUAL" && (
+                              <input
+                                type="text"
+                                placeholder="Contoh: 2-5"
+                                value={st.iqraBarisManual || ""}
+                                onChange={(e) => updateRow(s.id, { iqraBarisManual: e.target.value })}
+                                className="col-span-2 sm:col-span-1 px-2.5 py-2 text-xs rounded-lg border bg-white w-full sm:w-32"
+                              />
+                            )}
+                          </div>
+                        ) : jenisAktif === "Hafalan Al-Quran" ? (
+                          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+                            <select
+                              value={st.quranJuz || "Juz 30"}
+                              onChange={(e) => updateRow(s.id, { quranJuz: e.target.value })}
+                              className="px-2.5 py-2 text-xs font-bold rounded-lg border bg-white w-full sm:w-auto"
+                            >
+                              {Array.from({ length: 30 }, (_, i) => `Juz ${i + 1}`).map((j) => (
+                                <option key={j} value={j}>{j}</option>
+                              ))}
+                            </select>
+                            <select
+                              value={st.quranSurat || "An-Naba"}
+                              onChange={(e) => updateRow(s.id, { quranSurat: e.target.value })}
+                              className="px-2.5 py-2 text-xs font-bold rounded-lg border bg-white w-full sm:w-auto"
+                            >
+                              {SURAT_JUZ_30_DAN_UMUM.map((sr) => (
+                                <option key={sr} value={sr}>{sr}</option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              disabled={!!st.quranFull}
+                              placeholder="Ayat (mis: 1-5)"
+                              value={st.quranFull ? "FULL 1 Surat" : (st.quranAyat || "")}
+                              onChange={(e) => updateRow(s.id, { quranAyat: e.target.value })}
+                              className="px-2.5 py-2 text-xs rounded-lg border bg-white w-full sm:w-32 disabled:bg-amber-50 disabled:font-bold disabled:text-amber-900"
+                            />
                             <button
                               type="button"
-                              onClick={() => updateRow(s.id, { iqraBaris: st.iqraBaris === "FULL" ? [] : "FULL" })}
-                              className={`col-span-2 sm:col-span-1 px-3 py-2 text-xs font-bold rounded-lg border ${
-                                st.iqraBaris === "FULL" ? "bg-[#D4AF37] text-slate-900 border-[#D4AF37]" : "bg-white text-slate-700 border-slate-300"
+                              onClick={() => updateRow(s.id, { quranFull: !st.quranFull })}
+                              className={`px-3 py-2 text-xs font-bold rounded-lg border whitespace-nowrap ${
+                                st.quranFull
+                                  ? "bg-[#D4AF37] text-slate-900 border-[#D4AF37]"
+                                  : "bg-white text-slate-700 border-slate-300"
                               }`}
                             >
-                              ★ FULL 1 Halaman
+                              ★ FULL
                             </button>
                           </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-xs font-semibold text-slate-500 w-full sm:w-auto">Baris (1-8):</span>
-                            {["1", "2", "3", "4", "5", "6", "7", "8"].map((b) => {
-                              const isSelected = st.iqraBaris === "FULL" || (Array.isArray(st.iqraBaris) && st.iqraBaris.includes(b));
-                              return (
-                                <button
-                                  key={b}
-                                  type="button"
-                                  onClick={() => toggleBarisIqra(s.id, b)}
-                                  className={`w-8 h-8 text-xs font-bold rounded border ${
-                                    isSelected ? "bg-[#0F4C5C] text-white border-[#0F4C5C]" : "bg-white text-slate-700 border-slate-300"
-                                  }`}
-                                >
-                                  {b}
-                                </button>
-                              );
-                            })}
+                        ) : (
+                          <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
+                            <select
+                              value={st.doaAdab || DOA_HARIAN_KELAS_A[0]}
+                              onChange={(e) => updateRow(s.id, { doaAdab: e.target.value })}
+                              className="px-2.5 py-2 text-xs font-bold rounded-lg border bg-white"
+                            >
+                              {DOA_HARIAN_KELAS_A.map((d) => (
+                                <option key={d} value={d}>{d}</option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              placeholder="Catatan hafalan doa / adab..."
+                              value={st.catatanGuru || ""}
+                              onChange={(e) => updateRow(s.id, { catatanGuru: e.target.value })}
+                              className="px-2.5 py-2 text-xs rounded-lg border bg-white flex-1 w-full"
+                            />
                           </div>
-                        </div>
-                      ) : materiHariIni === "Hafalan Al-Quran" ? (
-                        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
-                          <select
-                            value={st.quranJuz || "Juz 30"}
-                            onChange={(e) => updateRow(s.id, { quranJuz: e.target.value })}
-                            className="px-3 py-2 text-xs font-bold rounded-lg border bg-white"
-                          >
-                            {Array.from({ length: 30 }, (_, i) => `Juz ${i + 1}`).map((j) => (
-                              <option key={j} value={j}>{j}</option>
-                            ))}
-                          </select>
-                          <select
-                            value={st.quranSurat || "An-Naba"}
-                            onChange={(e) => updateRow(s.id, { quranSurat: e.target.value })}
-                            className="px-3 py-2 text-xs font-bold rounded-lg border bg-white"
-                          >
-                            {SURAT_JUZ_30_DAN_UMUM.map((sr) => (
-                              <option key={sr} value={sr}>Surat {sr}</option>
-                            ))}
-                          </select>
+                        )}
+
+                        {jenisAktif !== "Doa-Doa Harian" && jenisAktif !== "Materi Adab" && jenisAktif !== "Lainnya" && (
                           <input
                             type="text"
-                            disabled={!!st.quranFull}
-                            placeholder="Ayat (misal: 1-10)"
-                            value={st.quranFull ? "FULL 1 SURAT" : st.quranAyat || ""}
-                            onChange={(e) => updateRow(s.id, { quranAyat: e.target.value })}
-                            className="px-3 py-2 text-xs rounded-lg border bg-white w-full sm:w-36"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => updateRow(s.id, { quranFull: !st.quranFull })}
-                            className={`px-3 py-2 text-xs font-bold rounded-lg border ${
-                              st.quranFull ? "bg-[#D4AF37] text-slate-900 border-[#D4AF37]" : "bg-white text-slate-700 border-slate-300"
-                            }`}
-                          >
-                            ★ FULL 1 Surat
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
-                          <select
-                            value={st.doaAdab || DOA_HARIAN_KELAS_A[0]}
-                            onChange={(e) => updateRow(s.id, { doaAdab: e.target.value })}
-                            className="px-3 py-2 text-xs font-bold rounded-lg border bg-white"
-                          >
-                            {DOA_HARIAN_KELAS_A.map((d) => (
-                              <option key={d} value={d}>{d}</option>
-                            ))}
-                          </select>
-                          <input
-                            type="text"
-                            placeholder="Keterangan hafalan doa / adab..."
+                            placeholder="Catatan guru (opsional)..."
                             value={st.catatanGuru || ""}
                             onChange={(e) => updateRow(s.id, { catatanGuru: e.target.value })}
-                            className="px-3 py-2 text-xs rounded-lg border bg-white flex-1 w-full"
+                            className="w-full px-2.5 py-1.5 text-xs rounded-lg border bg-white"
                           />
-                        </div>
-                      )}
-
-                      <div className="flex justify-end pt-1">
-                        <button
-                          type="button"
-                          disabled={savingId === s.id}
-                          onClick={() => simpanPresensiSantri(s)}
-                          className="w-full sm:w-auto px-4 py-2.5 text-xs font-bold rounded-lg bg-[#0F5132] text-white hover:bg-[#0c4228]"
-                        >
-                          {savingId === s.id ? "Menyimpan..." : "Simpan Presensi & Capaian"}
-                        </button>
+                        )}
                       </div>
-                    </div>
+                    )}
                   </div>
                 );
-              })
-            )}
-          </div>
+              })}
+            </div>
+          )}
+
+          {/* Tombol Simpan Massal */}
+          {santriKelas.length > 0 && (
+            <div className="bg-white p-3 sm:p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-1 font-semibold">
+                <span className="text-emerald-700">Masuk: {countHadir}</span>
+                <span className="text-amber-600">Izin: {countIzin}</span>
+                <span className="text-sky-700">Sakit: {countSakit}</span>
+                <span className="text-rose-600">Alpa: {countAlpa}</span>
+              </div>
+              <button
+                type="button"
+                disabled={savingAll}
+                onClick={simpanSemuaPresensi}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#0F5132] text-white font-bold text-sm hover:bg-[#0c4228] disabled:opacity-60 shadow"
+              >
+                {savingAll ? "Menyimpan..." : `💾 Simpan Semua Presensi (${santriKelas.length})`}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* KLASEMEN KELAS B */}
-      {subMenu === "klasemen" && kelas === "B" && (
+      {/* KLASEMEN KELAS B (KHUSUS KELAS B) */}
+      {subMenu === "klasemen" && isKelasB && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
             <div className={`bg-white p-4 ${radius} border-2 border-[#D4AF37]`}>
