@@ -19,9 +19,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="id">
-      <body className="min-h-screen bg-[#F7F6F0] text-slate-800 antialiased overflow-x-hidden">
-        <div className="striping-header-bar w-full no-print" />
-        {children}
+      <body className="min-h-screen bg-[#F6F5EE] text-slate-800 antialiased overflow-x-hidden relative">
+        <div className="wavy-page-bg no-print" aria-hidden="true" />
+        <div className="relative z-10 min-h-screen flex flex-col">
+          {children}
+        </div>
       </body>
     </html>
   );

@@ -60,19 +60,26 @@ html, body {
   );
 }
 
-.striping-header-bar {
-  height: 5px;
-  background: repeating-linear-gradient(
-    90deg,
-    #0F5132 0px,
-    #0F5132 42px,
-    #D4AF37 42px,
-    #D4AF37 52px,
-    #0F4C5C 52px,
-    #0F4C5C 94px,
-    #D4AF37 94px,
-    #D4AF37 104px
-  );
+/* Latar Belakang Wavy Halus & Responsif (Hijau Zamrud, Biru Safir & Emas) */
+.wavy-page-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-color: #f6f5ee;
+  background-image:
+    url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http://www.w3.org/2000/svg%22%20viewBox%3D%220%200%201440%20240%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M0%2C0%20L1440%2C0%20L1440%2C126%20C1260%2C188%201080%2C82%20880%2C120%20C670%2C160%20520%2C210%20310%2C165%20C170%2C136%2080%2C104%200%2C132%20Z%22%20fill%3D%22%230F5132%22%20fill-opacity%3D%220.075%22/%3E%3Cpath%20d%3D%22M0%2C0%20L1440%2C0%20L1440%2C96%20C1230%2C148%201020%2C58%20800%2C108%20C590%2C155%20410%2C175%20210%2C118%20C110%2C90%2048%2C80%200%2C98%20Z%22%20fill%3D%22%230F4C5C%22%20fill-opacity%3D%220.06%22/%3E%3Cpath%20d%3D%22M0%2C128%20C140%2C86%20300%2C186%20520%2C146%20C760%2C102%20980%2C68%201220%2C132%20C1310%2C156%201385%2C152%201440%2C134%22%20fill%3D%22none%22%20stroke%3D%22%23D4AF37%22%20stroke-opacity%3D%220.28%22%20stroke-width%3D%222.2%22/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http://www.w3.org/2000/svg%22%20viewBox%3D%220%200%201440%20260%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M0%2C112%20C210%2C56%20420%2C168%20680%2C128%20C940%2C88%201180%2C40%201440%2C98%20L1440%2C260%20L0%2C260%20Z%22%20fill%3D%22%230F4C5C%22%20fill-opacity%3D%220.085%22/%3E%3Cpath%20d%3D%22M0%2C148%20C260%2C92%20480%2C204%20780%2C156%20C1060%2C110%201240%2C100%201440%2C140%20L1440%2C260%20L0%2C260%20Z%22%20fill%3D%22%230F5132%22%20fill-opacity%3D%220.10%22/%3E%3Cpath%20d%3D%22M0%2C122%20C220%2C66%20435%2C176%20700%2C134%20C960%2C92%201195%2C52%201440%2C108%22%20fill%3D%22none%22%20stroke%3D%22%23D4AF37%22%20stroke-opacity%3D%220.34%22%20stroke-width%3D%222.4%22/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http://www.w3.org/2000/svg%22%20width%3D%22320%22%20height%3D%22120%22%20viewBox%3D%220%200%20320%20120%22%3E%3Cpath%20d%3D%22M0%2030%20Q80%206%20160%2030%20T320%2030%22%20fill%3D%22none%22%20stroke%3D%22%230F5132%22%20stroke-opacity%3D%220.065%22%20stroke-width%3D%221.6%22/%3E%3Cpath%20d%3D%22M0%2064%20Q80%2040%20160%2064%20T320%2064%22%20fill%3D%22none%22%20stroke%3D%22%230F4C5C%22%20stroke-opacity%3D%220.055%22%20stroke-width%3D%221.4%22/%3E%3Cpath%20d%3D%22M0%2098%20Q80%2074%20160%2098%20T320%2098%22%20fill%3D%22none%22%20stroke%3D%22%23D4AF37%22%20stroke-opacity%3D%220.11%22%20stroke-width%3D%221.3%22/%3E%3C/svg%3E");
+  background-repeat: no-repeat, no-repeat, repeat;
+  background-position: top center, bottom center, 0 0;
+  background-size: 100% 210px, 100% 230px, 320px 120px;
+}
+
+@media (max-width: 640px) {
+  .wavy-page-bg {
+    background-size: 160% 155px, 160% 175px, 260px 98px;
+  }
 }
 
 .tema-hijau-lembut {
@@ -137,6 +144,9 @@ html, body {
 
 /* Format Cetak Surat Izin & Persetujuan Orangtua */
 @media print {
+  html, body {
+    background: #ffffff !important;
+  }
   body * {
     visibility: hidden !important;
   }

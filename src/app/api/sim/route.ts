@@ -529,13 +529,13 @@ export async function POST(req: NextRequest) {
 
       const akun = ortuRows[0];
       const cfg = (await db.select().from(pengaturanBotWa).limit(1))[0];
-      const pesanWa = `*AKTIVASI SIM MADRASAH ASMAUL HUSNA*\n\nAssalamu'alaikum Wr. Wb.\nAkun Portal Wali Santri untuk ananda *${matched.nama}* (Kelas ${matched.kelas}) telah aktif.\n\nUsername: *${akun.username}*\nPassword: *${akun.password}*\n\nSilakan masuk melalui Portal Wali Santri untuk memantau proses belajar, capaian, kehadiran, dan infaq ananda. _Harap segera ganti atau jaga kerahasiaan akun Anda._`;
+      const pesanWa = `*AKTIVASI AKUN MADRASAH ASMAUL HUSNA*\n\nAssalamu'alaikum Wr. Wb.\nAkun Portal Wali Santri untuk ananda *${matched.nama}* (Kelas ${matched.kelas}) telah aktif.\n\nUsername: *${akun.username}*\nPassword: *${akun.password}*\n\nSilakan masuk melalui Portal Wali Santri untuk memantau proses belajar, capaian, kehadiran, dan infaq ananda. _Harap segera ganti atau jaga kerahasiaan akun Anda._`;
       const waSent = await sendWhatsAppMessage(cfg, noWa, pesanWa);
 
       if (waSent) {
         await db.insert(pengumumanWa).values({
           tanggal: todayStr,
-          pengirim: "Sistem Aktivasi SIM",
+          pengirim: "Sistem Aktivasi Akun",
           sumber: "AKTIVASI_ORTU",
           targetGrup: `WA ${noWa}`,
           judul: `Aktivasi Akun: ${matched.nama}`,

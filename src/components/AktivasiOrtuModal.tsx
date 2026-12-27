@@ -46,7 +46,7 @@ export default function AktivasiOrtuModal({
             ? "Aktivasi berhasil! ID & Password juga telah dikirim ke WhatsApp Anda."
             : "Aktivasi berhasil! Catat Username & Password di bawah.",
           "success",
-          "Aktivasi SIM Berhasil"
+          "Aktivasi Akun Berhasil"
         );
       } else {
         notify(json.error || "Aktivasi gagal. Periksa kembali data santri.", "error");
@@ -63,7 +63,7 @@ export default function AktivasiOrtuModal({
         <div className="px-5 py-4 bg-gradient-to-r from-[#0F4C5C] to-[#0F5132] text-white flex items-center justify-between">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-[#E6C768]">Daftarkan WhatsApp</p>
-            <h2 className="text-base sm:text-lg font-extrabold">Aktivasi SIM Wali Santri</h2>
+            <h2 className="text-base sm:text-lg font-extrabold">Aktivasi Akun Wali Santri</h2>
           </div>
           <button
             type="button"
@@ -203,7 +203,7 @@ export default function AktivasiOrtuModal({
               disabled={loading}
               className="w-full py-3 rounded-2xl bg-[#0F5132] text-white font-bold text-sm shadow hover:bg-[#0c4228] disabled:opacity-60 transition"
             >
-              {loading ? "Memverifikasi..." : "Aktivasi SIM & Dapatkan ID"}
+              {loading ? "Memverifikasi..." : "Aktivasi Akun & Dapatkan ID"}
             </button>
           </form>
         )}
