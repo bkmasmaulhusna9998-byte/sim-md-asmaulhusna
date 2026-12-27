@@ -130,6 +130,13 @@ function SimAppContent() {
       })
     : [];
 
+  const pilihTabUmum = (target: "dashboard" | "ortu" | "infaq" | "sop" | "aduan") => {
+    setTabUmum(target);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
   // #1: Kunci tombol navigasi header saat sudah login
   const handleSwitchMode = async (target: "UMUM" | "INTERNAL") => {
     if (target === mode) return;
@@ -634,7 +641,7 @@ function SimAppContent() {
           ) : (
             /* TAMPILAN PORTAL UMUM PUBLIK (SEBELUM LOGIN ORTU) */
             <>
-              {/* Tab Navigasi Portal Umum (Di atas banner iklan) */}
+              {/* Tab Navigasi Portal Umum — Klik langsung pindah halaman sesuai menu */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                 {[
                   { id: "dashboard", label: "Dashboard" },
@@ -646,7 +653,7 @@ function SimAppContent() {
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => setTabUmum(t.id as any)}
+                    onClick={() => pilihTabUmum(t.id as any)}
                     className={`p-3 text-xs sm:text-sm font-bold border rounded-2xl transition text-center shadow-sm ${
                       tabUmum === t.id
                         ? "bg-[#0F5132] text-white border-[#D4AF37] shadow"
@@ -658,57 +665,60 @@ function SimAppContent() {
                 ))}
               </div>
 
-              {/* 3-Slide Editorial Poster Carousel (#11) */}
-              <PosterCarousel
-                phbiList={data.phbi || []}
-                onSelectPhbi={(item) => setSelectedPhbiModal(item)}
-              />
-
-              {/* 3 Tombol Aksi Utama untuk Orangtua & Pendaftar Baru (#8, #10, #11) */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setTabUmum("ortu")}
-                  className="text-left p-4 rounded-2xl bg-white/95 border border-slate-200 shadow-sm hover:border-[#0F5132] hover:shadow-md transition flex items-center justify-between gap-3"
-                >
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#0F5132]">Sudah Punya Akun</p>
-                    <p className="text-sm sm:text-base font-extrabold text-slate-900 mt-0.5">Masuk Wali Santri</p>
-                    <p className="text-[11px] text-slate-500">Pantau belajar, capaian &amp; infaq</p>
-                  </div>
-                  <span className="w-10 h-10 rounded-2xl bg-[#0F5132] text-white flex items-center justify-center font-bold shrink-0">→</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowAktivasiModal(true)}
-                  className="text-left p-4 rounded-2xl bg-white/95 border border-slate-200 shadow-sm hover:border-[#0F4C5C] hover:shadow-md transition flex items-center justify-between gap-3"
-                >
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">Daftarkan WhatsApp</p>
-                    <p className="text-sm sm:text-base font-extrabold text-slate-900 mt-0.5">Aktivasi Akun</p>
-                    <p className="text-[11px] text-slate-500">Dapatkan ID &amp; password utama</p>
-                  </div>
-                  <span className="w-10 h-10 rounded-2xl bg-[#0F4C5C] text-white flex items-center justify-center font-bold shrink-0">WA</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowDaftarModal(true)}
-                  className="text-left p-4 rounded-2xl bg-gradient-to-br from-[#FAF6EC] to-[#F1E8D4] border border-[#D4AF37]/60 shadow-sm hover:shadow-md transition flex items-center justify-between gap-3"
-                >
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#8C6D1A]">Santri Baru</p>
-                    <p className="text-sm sm:text-base font-extrabold text-[#0F5132] mt-0.5">Daftar Madrasah</p>
-                    <p className="text-[11px] text-slate-600">Formulir &amp; surat persetujuan cetak</p>
-                  </div>
-                  <span className="w-10 h-10 rounded-2xl bg-[#D4AF37] text-slate-950 flex items-center justify-center font-extrabold shrink-0">+</span>
-                </button>
-              </div>
-
-              {/* TAB: DASHBOARD */}
+              {/* TAB: DASHBOARD (Poster kompak setengah ukuran + 3 aksi cepat berdampingan di PC) */}
               {tabUmum === "dashboard" && (
-                <div className="space-y-4">
+                <div key="tab-dashboard" className="space-y-4 animate-soft-fade">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
+                    {/* Poster setengah ukuran (~50% lebar & ~50% tinggi di PC, utuh 2.3:1 tanpa terpotong) */}
+                    <div className="lg:col-span-6 w-full max-w-xl mx-auto lg:max-w-none flex items-center">
+                      <PosterCarousel
+                        phbiList={data.phbi || []}
+                        onSelectPhbi={(item) => setSelectedPhbiModal(item)}
+                      />
+                    </div>
+
+                    {/* 3 Tombol Aksi Utama — sejajar rapi di samping poster pada PC */}
+                    <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => pilihTabUmum("ortu")}
+                        className="text-left px-4 py-3 rounded-2xl bg-white/95 border border-slate-200 shadow-sm hover:border-[#0F5132] hover:shadow-md transition flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#0F5132]">Sudah Punya Akun</p>
+                          <p className="text-sm font-extrabold text-slate-900 leading-tight">Masuk Wali Santri</p>
+                          <p className="text-[11px] text-slate-500 truncate">Pantau belajar, capaian &amp; infaq</p>
+                        </div>
+                        <span className="w-9 h-9 rounded-xl bg-[#0F5132] text-white flex items-center justify-center font-bold shrink-0 text-sm">→</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowAktivasiModal(true)}
+                        className="text-left px-4 py-3 rounded-2xl bg-white/95 border border-slate-200 shadow-sm hover:border-[#0F4C5C] hover:shadow-md transition flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">Daftarkan WhatsApp</p>
+                          <p className="text-sm font-extrabold text-slate-900 leading-tight">Aktivasi Akun</p>
+                          <p className="text-[11px] text-slate-500 truncate">Dapatkan ID &amp; password utama</p>
+                        </div>
+                        <span className="w-9 h-9 rounded-xl bg-[#0F4C5C] text-white flex items-center justify-center font-bold shrink-0 text-xs">WA</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowDaftarModal(true)}
+                        className="text-left px-4 py-3 rounded-2xl bg-gradient-to-br from-[#FAF6EC] to-[#F1E8D4] border border-[#D4AF37]/60 shadow-sm hover:shadow-md transition flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#8C6D1A]">Santri Baru</p>
+                          <p className="text-sm font-extrabold text-[#0F5132] leading-tight">Daftar Madrasah</p>
+                          <p className="text-[11px] text-slate-600 truncate">Formulir &amp; surat persetujuan cetak</p>
+                        </div>
+                        <span className="w-9 h-9 rounded-xl bg-[#D4AF37] text-slate-950 flex items-center justify-center font-extrabold shrink-0 text-base">+</span>
+                      </button>
+                    </div>
+                  </div>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     {[
                       { label: "Total Santri", val: (data.santri || []).length, color: "text-[#0F5132]" },
@@ -787,8 +797,9 @@ function SimAppContent() {
               {/* TAB: LOGIN ORANGTUA (Enter didukung!) */}
               {tabUmum === "ortu" && (
                 <form
+                  key="tab-ortu"
                   onSubmit={handleLoginOrtu}
-                  className={`bg-white p-5 sm:p-6 ${radius} border border-slate-200 shadow-sm max-w-md mx-auto space-y-4`}
+                  className={`bg-white p-5 sm:p-6 ${radius} border border-slate-200 shadow-sm max-w-md mx-auto space-y-4 animate-soft-fade`}
                 >
                   <div className="text-center space-y-1">
                     <LogoMadrasah logoUrl={sim.logoUrl} size={56} className="mx-auto" />
@@ -831,7 +842,7 @@ function SimAppContent() {
 
               {/* TAB: INFAQ & PHBI */}
               {tabUmum === "infaq" && (
-                <div className="space-y-5">
+                <div key="tab-infaq" className="space-y-5 animate-soft-fade">
                   {/* QRIS Masjid */}
                   <div className={`bg-gradient-to-br from-[#0F5132] to-[#0F4C5C] text-white p-5 sm:p-6 ${radius} shadow-md grid grid-cols-1 md:grid-cols-12 gap-5 items-center`}>
                     <div className="md:col-span-8 space-y-2">
@@ -935,7 +946,7 @@ function SimAppContent() {
 
               {/* TAB: SOP & PERATURAN */}
               {tabUmum === "sop" && (
-                <div className="space-y-3 max-w-4xl mx-auto">
+                <div key="tab-sop" className="space-y-3 max-w-4xl mx-auto animate-soft-fade">
                   <div className={`bg-white p-5 ${radius} border border-slate-200 shadow-sm`}>
                     <h2 className="text-lg font-extrabold text-[#0F4C5C]">SOP &amp; Peraturan Madrasah Asmaul Husna</h2>
                     <p className="text-xs text-slate-500 mt-0.5">Panduan resmi yang berlaku bagi santri dan orangtua/wali.</p>
@@ -992,8 +1003,9 @@ function SimAppContent() {
               {/* TAB: ADUAN & SARAN */}
               {tabUmum === "aduan" && (
                 <form
+                  key="tab-aduan"
                   onSubmit={(e) => handleKirimAduan(e)}
-                  className={`bg-white p-5 sm:p-6 ${radius} border border-slate-200 shadow-sm max-w-2xl mx-auto space-y-4`}
+                  className={`bg-white p-5 sm:p-6 ${radius} border border-slate-200 shadow-sm max-w-2xl mx-auto space-y-4 animate-soft-fade`}
                 >
                   <h2 className="text-lg font-extrabold text-[#0F5132]">Kotak Aduan, Kritik &amp; Saran</h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

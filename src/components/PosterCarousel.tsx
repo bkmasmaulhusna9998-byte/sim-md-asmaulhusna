@@ -74,8 +74,8 @@ export default function PosterCarousel({
   const handleTouchEnd = (e: React.TouchEvent) => {
     if (touchStartX.current !== null) {
       const diff = touchStartX.current - e.changedTouches[0].clientX;
-      if (diff > 45) goNext();
-      else if (diff < -45) goPrev();
+      if (diff > 40) goNext();
+      else if (diff < -40) goPrev();
     }
     touchStartX.current = null;
     setPaused(false);
@@ -83,42 +83,44 @@ export default function PosterCarousel({
 
   return (
     <div
-      className="relative rounded-3xl overflow-hidden shadow-lg border border-slate-200/80 bg-[#07261C] select-none group"
+      className="relative w-full aspect-[2.3/1] rounded-2xl overflow-hidden shadow-md border border-slate-200/90 bg-[#083324] select-none group"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      <div
-        className="flex transition-transform duration-700 ease-out"
-        style={{ transform: `translateX(-${index * 100}%)` }}
-      >
-        {slides.map((item: any, idx: number) => {
-          const imgSrc = normalizeDriveImageUrl(item.posterUrl || "") || "/posters/phbi-maulid-nabi.png";
-          const isPureAd =
-            item.kategori === "Iklan / Banner" &&
-            Number(item.nominalSaran || 0) <= 0 &&
-            !item.noRekening &&
-            !item.qrisUrl;
-          return (
-            <button
-              key={item.id ?? idx}
-              type="button"
-              onClick={() => onSelectPhbi(item)}
-              className="relative w-full shrink-0 aspect-[2.3/1] overflow-hidden text-left focus:outline-none bg-[#083324]"
-            >
-              <img
-                src={imgSrc}
-                alt={item.judul || "Poster Kegiatan Masjid Asmaul Husna"}
-                className={`w-full h-full ${item.modeTampil === "contain" ? "object-contain" : "object-cover"}`}
-              />
-              <div className="absolute bottom-2.5 right-3 sm:bottom-4 sm:right-5 px-3 py-1 sm:py-1.5 rounded-full bg-slate-950/60 backdrop-blur-md text-white text-[10px] sm:text-xs font-bold border border-white/20 hover:bg-[#0F5132] transition">
-                {isPureAd ? "Lihat Info Iklan →" : "Lihat Detail & Infaq →"}
-              </div>
-            </button>
-          );
-        })}
-      </div>
+      {/* Crossfade bertumpuk: tidak ada tepi slide sebelah yang bocor saat bergeser */}
+      {slides.map((item: any, idx: number) => {
+        const isActive = idx === index;
+        const imgSrc = normalizeDriveImageUrl(item.posterUrl || "") || "/posters/phbi-maulid-nabi.png";
+        const isPureAd =
+          item.kategori === "Iklan / Banner" &&
+          Number(item.nominalSaran || 0) <= 0 &&
+          !item.noRekening &&
+          !item.qrisUrl;
+
+        return (
+          <button
+            key={item.id ?? idx}
+            type="button"
+            onClick={() => onSelectPhbi(item)}
+            tabIndex={isActive ? 0 : -1}
+            aria-hidden={!isActive}
+            className={`absolute inset-0 w-full h-full overflow-hidden text-left focus:outline-none bg-[#083324] transition-opacity duration-500 ease-out ${
+              isActive ? "opacity-100 z-10 pointer-events-auto" : "opacity-0 z-0 pointer-events-none"
+            }`}
+          >
+            <img
+              src={imgSrc}
+              alt={item.judul || "Poster Kegiatan Masjid Asmaul Husna"}
+              className={`block w-full h-full ${item.modeTampil === "contain" ? "object-contain" : "object-cover"}`}
+            />
+            <span className="absolute bottom-2 right-2.5 sm:bottom-2.5 sm:right-3 px-2.5 py-1 rounded-full bg-slate-950/65 backdrop-blur-md text-white text-[10px] font-bold border border-white/20 hover:bg-[#0F5132] transition whitespace-nowrap">
+              {isPureAd ? "Info Iklan →" : "Detail & Infaq →"}
+            </span>
+          </button>
+        );
+      })}
 
       {slides.length > 1 && (
         <>
@@ -129,7 +131,7 @@ export default function PosterCarousel({
               goPrev();
             }}
             aria-label="Poster sebelumnya"
-            className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-slate-950/45 hover:bg-slate-950/70 text-white backdrop-blur-sm items-center justify-center transition opacity-0 group-hover:opacity-100"
+            className="hidden sm:flex absolute left-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-slate-950/50 hover:bg-slate-950/75 text-white text-base leading-none backdrop-blur-sm items-center justify-center transition opacity-0 group-hover:opacity-100"
           >
             ‹
           </button>
@@ -140,12 +142,12 @@ export default function PosterCarousel({
               goNext();
             }}
             aria-label="Poster berikutnya"
-            className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-slate-950/45 hover:bg-slate-950/70 text-white backdrop-blur-sm items-center justify-center transition opacity-0 group-hover:opacity-100"
+            className="hidden sm:flex absolute right-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-slate-950/50 hover:bg-slate-950/75 text-white text-base leading-none backdrop-blur-sm items-center justify-center transition opacity-0 group-hover:opacity-100"
           >
             ›
           </button>
 
-          <div className="absolute bottom-2.5 left-4 sm:bottom-4 sm:left-6 flex items-center gap-1.5">
+          <div className="absolute bottom-2.5 left-3 z-20 flex items-center gap-1.5">
             {slides.map((_: any, i: number) => (
               <button
                 key={i}
@@ -155,10 +157,10 @@ export default function PosterCarousel({
                   e.stopPropagation();
                   setIndex(i);
                 }}
-                className={`h-1.5 sm:h-2 rounded-full transition-all duration-300 ${
+                className={`h-1.5 rounded-full transition-all duration-300 ${
                   i === index
-                    ? "w-6 sm:w-7 bg-[#E6C768] shadow"
-                    : "w-1.5 sm:w-2 bg-white/60 hover:bg-white/90"
+                    ? "w-5 bg-[#E6C768] shadow"
+                    : "w-1.5 bg-white/60 hover:bg-white/90"
                 }`}
               />
             ))}
