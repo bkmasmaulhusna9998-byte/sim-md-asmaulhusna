@@ -172,6 +172,9 @@ export const acaraPhbi = sqliteTable("acara_phbi", {
   atasNama: text("atas_nama").default("Panitia PHBI Masjid Asmaul Husna"),
   qrisUrl: text("qris_url").default(""),
   posterUrl: text("poster_url").default("/posters/phbi-maulid-nabi.png"),
+  linkTujuan: text("link_tujuan").default(""),
+  urutanBanner: integer("urutan_banner").default(1),
+  modeTampil: text("mode_tampil").default("cover"),
   statusAktif: text("status_aktif").default("AKTIF"),
   tampilDiBanner: integer("tampil_di_banner").default(1),
 });
@@ -182,6 +185,7 @@ export const dokumenSop = sqliteTable("dokumen_sop", {
   kategori: text("kategori").default("Tata Tertib"),
   isi: text("isi").notNull(),
   urutan: integer("urutan").default(1),
+  filePdfUrl: text("file_pdf_url").default(""),
   statusPublish: text("status_publish").default("PUBLISHED"),
   updatedAt: text("updated_at").default(""),
 });

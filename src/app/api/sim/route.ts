@@ -195,6 +195,9 @@ async function initTablesIfNeeded() {
       atas_nama TEXT DEFAULT 'Panitia PHBI Masjid Asmaul Husna',
       qris_url TEXT DEFAULT '',
       poster_url TEXT DEFAULT '/posters/phbi-maulid-nabi.png',
+      link_tujuan TEXT DEFAULT '',
+      urutan_banner INTEGER DEFAULT 1,
+      mode_tampil TEXT DEFAULT 'cover',
       status_aktif TEXT DEFAULT 'AKTIF',
       tampil_di_banner INTEGER DEFAULT 1
     )`,
@@ -204,6 +207,7 @@ async function initTablesIfNeeded() {
       kategori TEXT DEFAULT 'Tata Tertib',
       isi TEXT NOT NULL,
       urutan INTEGER DEFAULT 1,
+      file_pdf_url TEXT DEFAULT '',
       status_publish TEXT DEFAULT 'PUBLISHED',
       updated_at TEXT DEFAULT ''
     )`,
@@ -244,6 +248,12 @@ async function initTablesIfNeeded() {
   await safeAlter("ALTER TABLE pengaturan_bot_wa ADD COLUMN notif_daftar_baru INTEGER DEFAULT 1");
   await safeAlter("ALTER TABLE pengaturan_bot_wa ADD COLUMN template_alert_infaq TEXT DEFAULT ''");
 
+  await safeAlter("ALTER TABLE acara_phbi ADD COLUMN link_tujuan TEXT DEFAULT ''");
+  await safeAlter("ALTER TABLE acara_phbi ADD COLUMN urutan_banner INTEGER DEFAULT 1");
+  await safeAlter("ALTER TABLE acara_phbi ADD COLUMN mode_tampil TEXT DEFAULT 'cover'");
+
+  await safeAlter("ALTER TABLE dokumen_sop ADD COLUMN file_pdf_url TEXT DEFAULT ''");
+
   tablesInitialized = true;
 }
 
@@ -272,6 +282,7 @@ async function ensureSeedData() {
         atasNama: "Panitia PHBI Masjid Asmaul Husna",
         qrisUrl: "",
         posterUrl: "/posters/phbi-maulid-nabi.png",
+        urutanBanner: 1,
         statusAktif: "AKTIF",
         tampilDiBanner: 1,
       },
@@ -286,6 +297,7 @@ async function ensureSeedData() {
         atasNama: "Panitia PHBI Masjid Asmaul Husna",
         qrisUrl: "",
         posterUrl: "/posters/phbi-isra-miraj.png",
+        urutanBanner: 2,
         statusAktif: "AKTIF",
         tampilDiBanner: 1,
       },
@@ -300,6 +312,7 @@ async function ensureSeedData() {
         atasNama: "DKM Masjid Asmaul Husna",
         qrisUrl: "",
         posterUrl: "/posters/phbi-ramadhan.png",
+        urutanBanner: 3,
         statusAktif: "AKTIF",
         tampilDiBanner: 1,
       },
@@ -391,7 +404,7 @@ export async function GET() {
       db.select().from(aduanSaran).orderBy(desc(aduanSaran.id)).limit(100),
       db.select().from(sarprasMadrasah),
       db.select().from(infoKbm).limit(1),
-      db.select().from(acaraPhbi).orderBy(asc(acaraPhbi.id)),
+      db.select().from(acaraPhbi).orderBy(asc(acaraPhbi.urutanBanner), asc(acaraPhbi.id)),
       db.select().from(dokumenSop).orderBy(asc(dokumenSop.urutan), asc(dokumenSop.id)),
       db.select().from(pendaftaranSantri).orderBy(desc(pendaftaranSantri.id)).limit(200),
     ]);
@@ -586,6 +599,9 @@ export async function POST(req: NextRequest) {
         atasNama: payload.atasNama || "Panitia PHBI Masjid Asmaul Husna",
         qrisUrl: payload.qrisUrl || "",
         posterUrl: payload.posterUrl || "/posters/phbi-maulid-nabi.png",
+        linkTujuan: (payload.linkTujuan || "").trim(),
+        urutanBanner: Number(payload.urutanBanner || 1),
+        modeTampil: payload.modeTampil === "contain" ? "contain" : "cover",
         statusAktif: payload.statusAktif || "AKTIF",
         tampilDiBanner: payload.tampilDiBanner ? 1 : 0,
       };
@@ -594,6 +610,14 @@ export async function POST(req: NextRequest) {
         await db.update(acaraPhbi).set(fields).where(eq(acaraPhbi.id, payload.id));
       } else {
         await db.insert(acaraPhbi).values(fields);
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "REORDER_PHBI") {
+      const updates: { id: number; urutanBanner: number }[] = Array.isArray(payload.items) ? payload.items : [];
+      for (const item of updates) {
+        await db.update(acaraPhbi).set({ urutanBanner: Number(item.urutanBanner || 1) }).where(eq(acaraPhbi.id, item.id));
       }
       return NextResponse.json({ ok: true });
     }
@@ -609,6 +633,7 @@ export async function POST(req: NextRequest) {
         kategori: payload.kategori || "Tata Tertib",
         isi: (payload.isi || "").trim(),
         urutan: Number(payload.urutan || 1),
+        filePdfUrl: (payload.filePdfUrl || "").trim(),
         statusPublish: payload.statusPublish || "PUBLISHED",
         updatedAt: todayStr,
       };
@@ -751,6 +776,18 @@ export async function POST(req: NextRequest) {
         statusInfaqBulanIni: payload.statusInfaqBulanIni,
       }).where(eq(dataSantri.id, payload.santriId));
       return NextResponse.json({ ok: true });
+    }
+
+    if (action === "BULK_STATUS_INFAQ_KELAS") {
+      const kelas = String(payload.kelas || "").trim();
+      const statusBaru = payload.statusInfaqBulanIni === "LUNAS" ? "LUNAS" : "BELUM";
+      if (!kelas) {
+        return NextResponse.json({ ok: false, error: "Kelas wajib ditentukan." }, { status: 400 });
+      }
+      await db.update(dataSantri).set({
+        statusInfaqBulanIni: statusBaru,
+      }).where(eq(dataSantri.kelas, kelas));
+      return NextResponse.json({ ok: true, kelas, statusInfaqBulanIni: statusBaru });
     }
 
     if (action === "KIRIM_ALERT_INFAQ_WA") {
@@ -903,12 +940,20 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "SAVE_INFAQ_PERSONAL") {
-      if (payload.staffId && payload.staffId > 0) {
-        await db.update(akunStaff).set({
-          namaBank: payload.namaBank, noRekening: payload.noRekening, atasNama: payload.atasNama,
-          nominalInfaq: Number(payload.nominalInfaq || 50000), qrisUrl: payload.qrisUrl,
-        }).where(eq(akunStaff.id, payload.staffId));
+      const targetId = Number(payload.staffId || 0);
+      if (targetId <= 0) {
+        return NextResponse.json({
+          ok: false,
+          error: "Belum ada akun wali kelas terdaftar di database. Buat dulu di Menu 7 → Akun Guru & Hak Akses.",
+        }, { status: 400 });
       }
+      await db.update(akunStaff).set({
+        namaBank: payload.namaBank || "",
+        noRekening: payload.noRekening || "",
+        atasNama: payload.atasNama || "",
+        nominalInfaq: Number(payload.nominalInfaq || 50000),
+        qrisUrl: payload.qrisUrl || "",
+      }).where(eq(akunStaff.id, targetId));
       return NextResponse.json({ ok: true });
     }
 

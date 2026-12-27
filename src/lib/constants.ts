@@ -39,10 +39,24 @@ export const TEMA_LATAR_KELAS = [
   { id: "tema-polos-bersih", label: "Putih Bersih Minimalis" },
 ];
 
+export const BANNER_STANDARD_WIDTH = 1150;
+export const BANNER_STANDARD_HEIGHT = 500;
+export const BANNER_STANDARD_RATIO = "2.3:1";
+
+export const KATEGORI_PHBI_IKLAN = [
+  "PHBI",
+  "Program Masjid",
+  "Santunan",
+  "Kegiatan Santri",
+  "Iklan / Banner",
+];
+
 export const POSTER_PHBI_PRESET = [
-  { label: "Poster Maulid Nabi (Hijau Emas)", url: "/posters/phbi-maulid-nabi.png" },
-  { label: "Poster Isra' Mi'raj (Biru Safir)", url: "/posters/phbi-isra-miraj.png" },
-  { label: "Poster Ramadhan & Santunan (Krem)", url: "/posters/phbi-ramadhan.png" },
+  { label: "PHBI — Maulid Nabi (Hijau Emas)", url: "/posters/phbi-maulid-nabi.png", group: "PHBI" },
+  { label: "PHBI — Isra' Mi'raj (Biru Safir)", url: "/posters/phbi-isra-miraj.png", group: "PHBI" },
+  { label: "PHBI — Ramadhan & Santunan (Krem)", url: "/posters/phbi-ramadhan.png", group: "PHBI" },
+  { label: "Iklan — Pendaftaran Santri Baru (Hijau)", url: "/posters/iklan-psb-madrasah.png", group: "IKLAN" },
+  { label: "Iklan — Gerakan Infaq Masjid (Krem)", url: "/posters/iklan-infaq-masjid.png", group: "IKLAN" },
 ];
 
 export const KATEGORI_SOP = [

@@ -31,6 +31,19 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
   const [targetUploadKelas, setTargetUploadKelas] = useState<"A" | "B" | "C">("A");
   const [filterViewKelas, setFilterViewKelas] = useState<"A" | "B" | "C">("A");
   const [cariSantri, setCariSantri] = useState("");
+
+  const jumlahPerKelas = {
+    A: (data?.santri || []).filter((s: any) => s.kelas === "A").length,
+    B: (data?.santri || []).filter((s: any) => s.kelas === "B").length,
+    C: (data?.santri || []).filter((s: any) => s.kelas === "C").length,
+  };
+
+  // Saat pilih kelas di menu atas upload, daftar kelas di bawah otomatis ikut terbuka!
+  const pilihKelasSinkron = (k: "A" | "B" | "C") => {
+    setTargetUploadKelas(k);
+    setFilterViewKelas(k);
+    setCariSantri("");
+  };
   const [sheetLink, setSheetLink] = useState("");
   const [editSantriModal, setEditSantriModal] = useState<any>(null);
 
@@ -262,7 +275,7 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base sm:text-xl font-extrabold text-[#0F4C5C]">Upload Data Santri &amp; Akun Orangtua</h2>
-                <p className="text-xs text-slate-500">Pilih target kelas sebelum upload file Excel / Google Sheets.</p>
+                <p className="text-xs text-slate-500">Klik kelas di bawah — form upload & daftar santri di bawahnya otomatis ikut berubah.</p>
               </div>
               <button type="button" onClick={downloadTemplate} className="px-4 py-2.5 rounded-xl bg-[#D4AF37] text-slate-950 font-bold text-xs w-full sm:w-auto">
                 ⬇ Template Excel (Kelas {targetUploadKelas})
@@ -274,12 +287,23 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
                 <button
                   key={k}
                   type="button"
-                  onClick={() => setTargetUploadKelas(k)}
-                  className={`p-2.5 rounded-xl font-bold text-xs sm:text-sm border transition ${
-                    targetUploadKelas === k ? "bg-[#0F4C5C] text-white border-[#D4AF37] shadow" : "bg-slate-50 text-slate-700 border-slate-200"
+                  onClick={() => pilihKelasSinkron(k)}
+                  className={`p-2.5 sm:p-3 rounded-xl font-bold text-xs sm:text-sm border transition flex items-center justify-center gap-1.5 ${
+                    targetUploadKelas === k
+                      ? "bg-[#0F4C5C] text-white border-[#D4AF37] shadow"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:border-[#0F4C5C]"
                   }`}
                 >
-                  Kelas {k}
+                  <span>Kelas {k}</span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                    targetUploadKelas === k
+                      ? "bg-[#D4AF37] text-slate-950"
+                      : jumlahPerKelas[k] > 0
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-slate-200 text-slate-600"
+                  }`}>
+                    {jumlahPerKelas[k]}
+                  </span>
                 </button>
               ))}
             </div>
@@ -300,24 +324,43 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
           </div>
 
           <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+              <div>
+                <h3 className="text-sm sm:text-base font-extrabold text-[#0F4C5C]">
+                  Data Santri Kelas {filterViewKelas}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Otomatis mengikuti pilihan kelas di menu upload atas • <b>{jumlahPerKelas[filterViewKelas]} santri</b> terdaftar
+                </p>
+              </div>
+              <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-[#0F5132] border border-emerald-200">
+                A: {jumlahPerKelas.A} • B: {jumlahPerKelas.B} • C: {jumlahPerKelas.C}
+              </span>
+            </div>
+
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 {(["A", "B", "C"] as const).map((k) => (
                   <button
                     key={k}
                     type="button"
-                    onClick={() => setFilterViewKelas(k)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
-                      filterViewKelas === k ? "bg-[#0F5132] text-white border-[#0F5132]" : "bg-slate-50 text-slate-700 border-slate-200"
+                    onClick={() => pilihKelasSinkron(k)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition inline-flex items-center gap-1.5 ${
+                      filterViewKelas === k ? "bg-[#0F5132] text-white border-[#0F5132] shadow-sm" : "bg-slate-50 text-slate-700 border-slate-200 hover:border-[#0F5132]"
                     }`}
                   >
-                    Kelas {k}
+                    <span>Kelas {k}</span>
+                    <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                      filterViewKelas === k ? "bg-white/20 text-white" : "bg-slate-200/80 text-slate-700"
+                    }`}>
+                      {jumlahPerKelas[k]}
+                    </span>
                   </button>
                 ))}
               </div>
               <input
                 type="text"
-                placeholder="Cari nama santri / wali..."
+                placeholder={`Cari santri Kelas ${filterViewKelas}...`}
                 value={cariSantri}
                 onChange={(e) => setCariSantri(e.target.value)}
                 className="app-input px-3.5 py-2 text-xs border border-slate-200 rounded-xl w-full sm:w-64"
@@ -325,7 +368,11 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
             </div>
 
             {santriFiltered.length === 0 ? (
-              <p className="text-xs text-slate-500 text-center py-6">Tidak ada data santri di filter ini.</p>
+              <p className="text-xs text-slate-500 text-center py-6">
+                {cariSantri.trim()
+                  ? `Tidak ditemukan santri "${cariSantri}" di Kelas ${filterViewKelas}.`
+                  : `Belum ada santri di Kelas ${filterViewKelas}. Gunakan form Upload di atas untuk menambahkan.`}
+              </p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {santriFiltered.map((s: any) => {

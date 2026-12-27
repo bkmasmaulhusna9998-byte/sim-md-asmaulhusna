@@ -866,26 +866,43 @@ function SimAppContent() {
                     </div>
                   </div>
 
-                  {/* Acara PHBI */}
+                  {/* Acara PHBI & Iklan Banner */}
                   <div className="space-y-3">
-                    <h3 className="text-base font-extrabold text-[#0F4C5C]">Program &amp; Infaq Acara PHBI Masjid Asmaul Husna</h3>
+                    <h3 className="text-base font-extrabold text-[#0F4C5C]">Program PHBI &amp; Iklan Masjid Asmaul Husna</h3>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      {activePhbi.map((p: any) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => setSelectedPhbiModal(p)}
-                          className={`text-left bg-white ${radius} border border-slate-200 shadow-sm overflow-hidden hover:border-[#0F5132] hover:shadow-md transition flex flex-col`}
-                        >
-                          <img src={normalizeDriveImageUrl(p.posterUrl || "") || "/posters/phbi-maulid-nabi.png"} alt={p.judul} className="w-full aspect-[2.3/1] object-cover" />
-                          <div className="p-4 space-y-1.5 flex-1">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F5132]">{p.kategori} • {p.tanggal}</span>
-                            <h4 className="text-sm font-extrabold text-slate-900">{p.judul}</h4>
-                            <p className="text-xs text-slate-600 line-clamp-2">{p.deskripsi}</p>
-                            <p className="text-xs font-extrabold text-[#0F4C5C] pt-1">Lihat QRIS &amp; Detail →</p>
-                          </div>
-                        </button>
-                      ))}
+                      {activePhbi.map((p: any) => {
+                        const isPureAd =
+                          p.kategori === "Iklan / Banner" &&
+                          Number(p.nominalSaran || 0) <= 0 &&
+                          !p.noRekening &&
+                          !p.qrisUrl;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setSelectedPhbiModal(p)}
+                            className={`text-left bg-white ${radius} border border-slate-200 shadow-sm overflow-hidden hover:border-[#0F5132] hover:shadow-md transition flex flex-col`}
+                          >
+                            <div className="w-full aspect-[2.3/1] bg-[#083324] overflow-hidden">
+                              <img
+                                src={normalizeDriveImageUrl(p.posterUrl || "") || "/posters/phbi-maulid-nabi.png"}
+                                alt={p.judul}
+                                className={`w-full h-full ${p.modeTampil === "contain" ? "object-contain" : "object-cover"}`}
+                              />
+                            </div>
+                            <div className="p-4 space-y-1.5 flex-1">
+                              <span className={`text-[10px] font-bold uppercase tracking-wider ${isPureAd ? "text-[#0F4C5C]" : "text-[#0F5132]"}`}>
+                                {p.kategori} • {p.tanggal || "Aktif"}
+                              </span>
+                              <h4 className="text-sm font-extrabold text-slate-900">{p.judul}</h4>
+                              <p className="text-xs text-slate-600 line-clamp-2">{p.deskripsi}</p>
+                              <p className="text-xs font-extrabold text-[#0F4C5C] pt-1">
+                                {isPureAd ? "Lihat Info Iklan →" : "Lihat QRIS & Detail →"}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -949,8 +966,20 @@ function SimAppContent() {
                             <span className="text-slate-400 font-bold text-sm">{isOpen ? "▲" : "▼"}</span>
                           </button>
                           {isOpen && (
-                            <div className="px-5 pb-5 pt-2 border-t border-slate-100 text-xs sm:text-sm text-slate-600 whitespace-pre-line leading-relaxed">
-                              {sop.isi}
+                            <div className="px-5 pb-5 pt-2 border-t border-slate-100 space-y-3">
+                              <div className="text-xs sm:text-sm text-slate-600 whitespace-pre-line leading-relaxed">
+                                {sop.isi}
+                              </div>
+                              {sop.filePdfUrl && (
+                                <a
+                                  href={sop.filePdfUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 text-[#0F5132] border border-emerald-200 text-xs font-bold hover:bg-emerald-100 transition"
+                                >
+                                  📄 Lihat / Unduh PDF Resmi →
+                                </a>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1087,9 +1116,9 @@ function SimAppContent() {
                   </div>
                 )}
 
-                {menuInternal === "2" && <RuangKelasWorkspace key="kelas-A" kelas="A" data={data} onRefresh={loadData} />}
-                {menuInternal === "3" && <RuangKelasWorkspace key="kelas-B" kelas="B" data={data} onRefresh={loadData} />}
-                {menuInternal === "4" && <RuangKelasWorkspace key="kelas-C" kelas="C" data={data} onRefresh={loadData} />}
+                {menuInternal === "2" && <RuangKelasWorkspace key="kelas-A" kelas="A" data={data} staffUser={staffUser} onRefresh={loadData} />}
+                {menuInternal === "3" && <RuangKelasWorkspace key="kelas-B" kelas="B" data={data} staffUser={staffUser} onRefresh={loadData} />}
+                {menuInternal === "4" && <RuangKelasWorkspace key="kelas-C" kelas="C" data={data} staffUser={staffUser} onRefresh={loadData} />}
                 {menuInternal === "5" && <BotWaWorkspace data={data} staffUser={staffUser} onRefresh={loadData} />}
                 {menuInternal === "6" && <InfaqPhbiWorkspace data={data} staffUser={staffUser} onRefresh={loadData} />}
                 {menuInternal === "7" && <MasterSimWorkspace data={data} onRefresh={loadData} />}
@@ -1168,11 +1197,11 @@ function SimAppContent() {
       {selectedPhbiModal && (
         <div className="no-print fixed inset-0 z-[85] bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 animate-soft-fade">
           <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] overflow-y-auto animate-modal-pop">
-            <div className="relative">
+            <div className="relative bg-[#083324]">
               <img
                 src={normalizeDriveImageUrl(selectedPhbiModal.posterUrl || "") || "/posters/phbi-maulid-nabi.png"}
                 alt={selectedPhbiModal.judul}
-                className="w-full aspect-[2.3/1] object-cover"
+                className={`w-full aspect-[2.3/1] ${selectedPhbiModal.modeTampil === "contain" ? "object-contain" : "object-cover"}`}
               />
               <button
                 type="button"
@@ -1191,35 +1220,54 @@ function SimAppContent() {
                 <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">{selectedPhbiModal.deskripsi}</p>
               </div>
 
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-center">
-                <p className="text-xs font-extrabold text-[#0F5132]">
-                  Infaq Acara / PHBI (Saran: {formatRupiah(selectedPhbiModal.nominalSaran)})
-                </p>
-                <p className="text-xs text-slate-700">
-                  {selectedPhbiModal.namaBank || sim.bankMasjid || "Bank Resmi"} •{" "}
-                  <b className="font-mono text-[#0F4C5C]">{selectedPhbiModal.noRekening || sim.noRekMasjid || "—"}</b>
-                  <br />a.n. {selectedPhbiModal.atasNama || sim.atasNamaMasjid || "Masjid Asmaul Husna"}
-                </p>
-                {(selectedPhbiModal.qrisUrl || sim.qrisMasjidUrl) ? (
-                  <img
-                    src={normalizeDriveImageUrl(selectedPhbiModal.qrisUrl || sim.qrisMasjidUrl)}
-                    alt="QRIS PHBI"
-                    className="w-44 h-44 object-contain mx-auto rounded-2xl border border-slate-200 p-2 bg-white mt-2"
-                  />
-                ) : (
-                  <p className="text-[11px] text-slate-400 pt-1">
-                    QRIS dapat ditambahkan di Menu 6 (Infaq &amp; PHBI).
+              {!(
+                selectedPhbiModal.kategori === "Iklan / Banner" &&
+                Number(selectedPhbiModal.nominalSaran || 0) <= 0 &&
+                !selectedPhbiModal.noRekening &&
+                !selectedPhbiModal.qrisUrl
+              ) && (
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-center">
+                  <p className="text-xs font-extrabold text-[#0F5132]">
+                    Infaq Acara / PHBI (Saran: {formatRupiah(selectedPhbiModal.nominalSaran)})
                   </p>
-                )}
-              </div>
+                  <p className="text-xs text-slate-700">
+                    {selectedPhbiModal.namaBank || sim.bankMasjid || "Bank Resmi"} •{" "}
+                    <b className="font-mono text-[#0F4C5C]">{selectedPhbiModal.noRekening || sim.noRekMasjid || "—"}</b>
+                    <br />a.n. {selectedPhbiModal.atasNama || sim.atasNamaMasjid || "Masjid Asmaul Husna"}
+                  </p>
+                  {(selectedPhbiModal.qrisUrl || sim.qrisMasjidUrl) ? (
+                    <img
+                      src={normalizeDriveImageUrl(selectedPhbiModal.qrisUrl || sim.qrisMasjidUrl)}
+                      alt="QRIS PHBI"
+                      className="w-44 h-44 object-contain mx-auto rounded-2xl border border-slate-200 p-2 bg-white mt-2"
+                    />
+                  ) : (
+                    <p className="text-[11px] text-slate-400 pt-1">
+                      QRIS dapat ditambahkan di Menu 6 (Infaq &amp; PHBI).
+                    </p>
+                  )}
+                </div>
+              )}
 
-              <button
-                type="button"
-                onClick={() => setSelectedPhbiModal(null)}
-                className="w-full py-3 rounded-2xl bg-[#0F5132] text-white font-bold text-sm"
-              >
-                Tutup
-              </button>
+              <div className="flex flex-col sm:flex-row gap-2">
+                {selectedPhbiModal.linkTujuan && (
+                  <a
+                    href={selectedPhbiModal.linkTujuan}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 py-3 rounded-2xl bg-[#0F4C5C] text-white font-bold text-sm text-center hover:bg-[#0b3a46] transition"
+                  >
+                    Buka Tautan →
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedPhbiModal(null)}
+                  className={`${selectedPhbiModal.linkTujuan ? "px-6 bg-slate-100 text-slate-700" : "w-full bg-[#0F5132] text-white"} py-3 rounded-2xl font-bold text-sm transition`}
+                >
+                  Tutup
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -1,8 +1,108 @@
 "use client";
-import React, { useEffect, useState } from "react";
-import { POSTER_PHBI_PRESET, formatRupiah } from "@/lib/constants";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  BANNER_STANDARD_HEIGHT,
+  BANNER_STANDARD_RATIO,
+  BANNER_STANDARD_WIDTH,
+  KATEGORI_PHBI_IKLAN,
+  POSTER_PHBI_PRESET,
+  formatRupiah,
+} from "@/lib/constants";
 import { normalizeDriveImageUrl } from "@/lib/drive";
 import { useToast } from "@/components/ToastSystem";
+
+type FitMode = "cover" | "contain";
+type CropPos = "top" | "center" | "bottom";
+
+function renderStandardBanner(
+  file: File,
+  mode: FitMode,
+  cropPos: CropPos
+): Promise<{ dataUrl: string; origW: number; origH: number; kb: number }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Gagal membaca file gambar."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("File bukan gambar yang valid."));
+      img.onload = () => {
+        const W = BANNER_STANDARD_WIDTH;
+        const H = BANNER_STANDARD_HEIGHT;
+        const canvas = document.createElement("canvas");
+        canvas.width = W;
+        canvas.height = H;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return reject(new Error("Canvas tidak didukung browser."));
+
+        const origW = img.naturalWidth || img.width;
+        const origH = img.naturalHeight || img.height;
+        const imgRatio = origW / origH;
+        const targetRatio = W / H;
+
+        // Latar elegan hijau tua untuk mode "contain"
+        const grad = ctx.createLinearGradient(0, 0, W, H);
+        grad.addColorStop(0, "#083324");
+        grad.addColorStop(0.55, "#0F5132");
+        grad.addColorStop(1, "#0F4C5C");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
+
+        if (mode === "cover") {
+          let sx = 0, sy = 0, sw = origW, sh = origH;
+          if (imgRatio > targetRatio) {
+            sw = origH * targetRatio;
+            sx = (origW - sw) / 2;
+          } else {
+            sh = origW / targetRatio;
+            if (cropPos === "top") sy = 0;
+            else if (cropPos === "bottom") sy = origH - sh;
+            else sy = (origH - sh) / 2;
+          }
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+        } else {
+          // Latar lembut blur + gambar utuh tidak terpotong di tengah
+          ctx.save();
+          try {
+            ctx.filter = "blur(18px) brightness(0.55)";
+          } catch {}
+          let bx = 0, by = 0, bw = origW, bh = origH;
+          if (imgRatio > targetRatio) {
+            bw = origH * targetRatio;
+            bx = (origW - bw) / 2;
+          } else {
+            bh = origW / targetRatio;
+            by = (origH - bh) / 2;
+          }
+          ctx.drawImage(img, bx, by, bw, bh, -24, -24, W + 48, H + 48);
+          ctx.restore();
+
+          const pad = 18;
+          const availW = W - pad * 2;
+          const availH = H - pad * 2;
+          let dw = availW;
+          let dh = dw / imgRatio;
+          if (dh > availH) {
+            dh = availH;
+            dw = dh * imgRatio;
+          }
+          const dx = (W - dw) / 2;
+          const dy = (H - dh) / 2;
+          ctx.save();
+          ctx.shadowColor = "rgba(0,0,0,0.28)";
+          ctx.shadowBlur = 18;
+          ctx.drawImage(img, dx, dy, dw, dh);
+          ctx.restore();
+        }
+
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+        const approxBytes = Math.round(((dataUrl.length - 23) * 3) / 4);
+        resolve({ dataUrl, origW, origH, kb: Math.max(1, Math.round(approxBytes / 1024)) });
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export default function InfaqPhbiWorkspace({
   data,
@@ -66,7 +166,7 @@ export default function InfaqPhbiWorkspace({
     }
   }, [data?.sim]);
 
-  // Form PHBI
+  // Form PHBI & Iklan Banner
   const emptyPhbi = {
     id: null as number | null,
     judul: "",
@@ -79,11 +179,21 @@ export default function InfaqPhbiWorkspace({
     atasNama: "Panitia PHBI Masjid Asmaul Husna",
     qrisUrl: "",
     posterUrl: "/posters/phbi-maulid-nabi.png",
+    linkTujuan: "",
+    urutanBanner: ((data?.phbi || []).length || 0) + 1,
+    modeTampil: "cover" as FitMode,
     statusAktif: "AKTIF",
     tampilDiBanner: true,
   };
   const [phbiForm, setPhbiForm] = useState(emptyPhbi);
   const [showPhbiForm, setShowPhbiForm] = useState(false);
+  const [filterPhbi, setFilterPhbi] = useState<"SEMUA" | "PHBI" | "IKLAN">("SEMUA");
+  const [showInfaqOpsional, setShowInfaqOpsional] = useState(false);
+  const [cropPos, setCropPos] = useState<CropPos>("center");
+  const [rawUploadFile, setRawUploadFile] = useState<File | null>(null);
+  const [resizeInfo, setResizeInfo] = useState<string>("");
+  const [processingImg, setProcessingImg] = useState(false);
+  const formRef = useRef<HTMLFormElement | null>(null);
 
   // Filter status infaq santri & Alert WA
   const [filterKelas, setFilterKelas] = useState<string>(staffUser?.waliKelas || "SEMUA");
@@ -96,8 +206,84 @@ export default function InfaqPhbiWorkspace({
     if (filterStatus !== "SEMUA" && s.statusInfaqBulanIni !== filterStatus) return false;
     return true;
   });
-
   const belumLunasAll = filteredSantri.filter((s: any) => s.statusInfaqBulanIni !== "LUNAS");
+
+  const allPhbi: any[] = [...(data?.phbi || [])].sort(
+    (a, b) => Number(a.urutanBanner || 1) - Number(b.urutanBanner || 1) || a.id - b.id
+  );
+  const countIklan = allPhbi.filter((p) => p.kategori === "Iklan / Banner").length;
+  const countPhbiOnly = allPhbi.length - countIklan;
+  const visiblePhbi = allPhbi.filter((p) => {
+    if (filterPhbi === "IKLAN") return p.kategori === "Iklan / Banner";
+    if (filterPhbi === "PHBI") return p.kategori !== "Iklan / Banner";
+    return true;
+  });
+
+  const isIklanMode = phbiForm.kategori === "Iklan / Banner";
+
+  const openAddPhbi = () => {
+    setPhbiForm({
+      ...emptyPhbi,
+      kategori: "PHBI",
+      nominalSaran: 25000,
+      posterUrl: "/posters/phbi-maulid-nabi.png",
+      urutanBanner: allPhbi.length + 1,
+    });
+    setRawUploadFile(null);
+    setResizeInfo("");
+    setShowInfaqOpsional(false);
+    setShowPhbiForm(true);
+    setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+  };
+
+  const openAddIklan = () => {
+    setPhbiForm({
+      ...emptyPhbi,
+      kategori: "Iklan / Banner",
+      tanggal: "Tayang Aktif",
+      nominalSaran: 0,
+      atasNama: "Madrasah & Masjid Asmaul Husna",
+      posterUrl: "/posters/iklan-psb-madrasah.png",
+      urutanBanner: allPhbi.length + 1,
+    });
+    setRawUploadFile(null);
+    setResizeInfo("");
+    setShowInfaqOpsional(false);
+    setShowPhbiForm(true);
+    setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+  };
+
+  const processSelectedImage = async (file: File, mode: FitMode, pos: CropPos) => {
+    setProcessingImg(true);
+    try {
+      const res = await renderStandardBanner(file, mode, pos);
+      setPhbiForm((prev) => ({ ...prev, posterUrl: res.dataUrl, modeTampil: mode }));
+      setResizeInfo(`${res.origW}×${res.origH} px → Standar SIM ${BANNER_STANDARD_WIDTH}×${BANNER_STANDARD_HEIGHT} px (~${res.kb} KB)`);
+      notify(`Gambar otomatis disesuaikan ke ${BANNER_STANDARD_WIDTH}×${BANNER_STANDARD_HEIGHT} px.`, "success");
+    } catch (err: any) {
+      notify(err?.message || "Gagal memproses gambar.", "error");
+    }
+    setProcessingImg(false);
+  };
+
+  const handleUploadPoster = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      notify("Pilih file gambar (JPG, PNG, atau WebP).", "warning");
+      return;
+    }
+    setRawUploadFile(file);
+    await processSelectedImage(file, phbiForm.modeTampil || "cover", cropPos);
+  };
+
+  const handleChangeFitOrCrop = async (nextMode: FitMode, nextPos: CropPos) => {
+    setPhbiForm((prev) => ({ ...prev, modeTampil: nextMode }));
+    setCropPos(nextPos);
+    if (rawUploadFile) {
+      await processSelectedImage(rawUploadFile, nextMode, nextPos);
+    }
+  };
 
   const savePersonal = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -141,18 +327,40 @@ export default function InfaqPhbiWorkspace({
     const json = await res.json();
     if (json.ok) {
       setPhbiForm(emptyPhbi);
+      setRawUploadFile(null);
+      setResizeInfo("");
       setShowPhbiForm(false);
       onRefresh();
-      notify("Acara & Infaq PHBI berhasil disimpan.", "success");
+      notify(
+        isIklanMode ? "Iklan / Banner berhasil disimpan." : "Acara & Infaq PHBI berhasil disimpan.",
+        "success"
+      );
     } else {
-      notify(json.error || "Gagal menyimpan acara PHBI.", "error");
+      notify(json.error || "Gagal menyimpan.", "error");
     }
+  };
+
+  const geserUrutan = async (idx: number, arah: -1 | 1) => {
+    const targetIdx = idx + arah;
+    if (targetIdx < 0 || targetIdx >= allPhbi.length) return;
+    const swapped = [...allPhbi];
+    const tmp = swapped[idx];
+    swapped[idx] = swapped[targetIdx];
+    swapped[targetIdx] = tmp;
+    const items = swapped.map((p, i) => ({ id: p.id, urutanBanner: i + 1 }));
+    await fetch("/api/sim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "REORDER_PHBI", payload: { items } }),
+    });
+    onRefresh();
+    notify("Urutan tampil banner diperbarui.", "info");
   };
 
   const hapusPhbi = async (item: any) => {
     const ok = await askConfirm({
-      title: "Hapus Acara PHBI?",
-      message: `Acara "${item.judul}" beserta informasi QRIS-nya akan dihapus dari daftar.`,
+      title: item.kategori === "Iklan / Banner" ? "Hapus Iklan / Banner?" : "Hapus Acara PHBI?",
+      message: `"${item.judul}" akan dihapus dari daftar dan slider dashboard.`,
       confirmText: "Hapus",
       danger: true,
     });
@@ -163,7 +371,7 @@ export default function InfaqPhbiWorkspace({
       body: JSON.stringify({ action: "DELETE_PHBI", payload: { id: item.id } }),
     });
     onRefresh();
-    notify("Acara PHBI dihapus.", "info");
+    notify("Item berhasil dihapus.", "info");
   };
 
   const toggleInfaqSantri = async (s: any) => {
@@ -234,10 +442,10 @@ export default function InfaqPhbiWorkspace({
       <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 shadow-sm space-y-3.5`}>
         <div>
           <span className="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#0F5132] border border-emerald-200">
-            Menu 6 • Keuangan &amp; Syiar
+            Menu 6 • Keuangan, PHBI &amp; Iklan Banner
           </span>
           <h2 className="text-lg sm:text-xl font-extrabold text-[#0F4C5C] mt-1">
-            Infaq Kelas, QRIS Masjid &amp; PHBI
+            Infaq Kelas, QRIS Masjid, PHBI &amp; Iklan
           </h2>
         </div>
 
@@ -245,7 +453,7 @@ export default function InfaqPhbiWorkspace({
           {[
             { id: "kelas", label: "Infaq Kelas Saya" },
             { id: "masjid", label: "QRIS Masjid" },
-            { id: "phbi", label: "Acara & Infaq PHBI" },
+            { id: "phbi", label: `PHBI & Iklan (${allPhbi.length})` },
             { id: "santri", label: `Alert Infaq (${belumLunasAll.length})` },
           ].map((t) => (
             <button
@@ -387,89 +595,297 @@ export default function InfaqPhbiWorkspace({
         </div>
       )}
 
-      {/* TAB 3: ACARA & INFAQ PHBI */}
+      {/* TAB 3: ACARA PHBI & IKLAN BANNER (STANDAR UKURAN SIM) */}
       {tab === "phbi" && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <h3 className="text-base font-extrabold text-[#0F4C5C]">Agenda &amp; Infaq PHBI Masjid Asmaul Husna</h3>
-              <p className="text-xs text-slate-500">Acara bertanda &quot;Tampil di Banner&quot; otomatis masuk ke poster geser halaman depan.</p>
+          {/* Header + Standar Ukuran Banner */}
+          <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 shadow-sm space-y-3`}>
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold text-[#0F4C5C]">Agenda PHBI &amp; Iklan Banner Masjid</h3>
+                <p className="text-xs text-slate-500">
+                  Kelola acara PHBI sekaligus iklan/pengumuman poster yang bergeser di halaman depan.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={openAddPhbi}
+                  className="px-4 py-2.5 rounded-xl bg-[#0F5132] text-white text-xs font-bold shadow hover:bg-[#0c4228] transition whitespace-nowrap"
+                >
+                  + Tambah Acara PHBI
+                </button>
+                <button
+                  type="button"
+                  onClick={openAddIklan}
+                  className="px-4 py-2.5 rounded-xl bg-[#0F4C5C] text-white text-xs font-bold shadow hover:bg-[#0b3a46] transition whitespace-nowrap"
+                >
+                  + Tambah Iklan Banner
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setPhbiForm(emptyPhbi);
-                setShowPhbiForm((v) => !v);
-              }}
-              className="px-4 py-2.5 rounded-xl bg-[#0F5132] text-white text-xs font-bold shadow hover:bg-[#0c4228] transition whitespace-nowrap"
-            >
-              {showPhbiForm ? "Tutup Form" : "+ Tambah Acara PHBI"}
-            </button>
+
+            {/* Standar Ukuran SIM */}
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#0F5132] text-[#E6C768] font-extrabold text-[10px]">
+                  STANDAR SIM
+                </span>
+                <span className="font-bold text-[#0F4C5C]">
+                  Ukuran Banner: {BANNER_STANDARD_WIDTH} × {BANNER_STANDARD_HEIGHT} px (Rasio {BANNER_STANDARD_RATIO} Landscape)
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-600">
+                Upload gambar ukuran apa pun akan otomatis disesuaikan &amp; dikompresi rapi.
+              </span>
+            </div>
+
+            {/* Filter Kategori */}
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {([
+                { id: "SEMUA", label: `Semua (${allPhbi.length})` },
+                { id: "PHBI", label: `PHBI & Masjid (${countPhbiOnly})` },
+                { id: "IKLAN", label: `Iklan / Banner (${countIklan})` },
+              ] as const).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setFilterPhbi(f.id)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+                    filterPhbi === f.id
+                      ? "bg-[#0F5132] text-white border-[#0F5132]"
+                      : "bg-slate-50 text-slate-600 border-slate-200 hover:border-[#0F5132]"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
           </div>
 
+          {/* FORM TAMBAH / EDIT PHBI ATAU IKLAN */}
           {showPhbiForm && (
-            <form onSubmit={savePhbi} className={`bg-white p-5 ${radius} border-2 border-[#D4AF37]/60 shadow-sm space-y-3.5 animate-modal-pop`}>
-              <h4 className="text-sm font-extrabold text-[#0F4C5C]">
-                {phbiForm.id ? "Edit Acara PHBI" : "Acara PHBI Baru"}
-              </h4>
+            <form
+              ref={formRef}
+              onSubmit={savePhbi}
+              className={`bg-white p-5 ${radius} border-2 border-[#D4AF37]/70 shadow-sm space-y-4 animate-modal-pop`}
+            >
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <div>
+                  <span className={`inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${isIklanMode ? "bg-sky-100 text-[#0F4C5C]" : "bg-emerald-100 text-[#0F5132]"}`}>
+                    {isIklanMode ? "Mode Iklan / Banner" : "Mode Acara PHBI"}
+                  </span>
+                  <h4 className="text-sm sm:text-base font-extrabold text-[#0F4C5C] mt-1">
+                    {phbiForm.id
+                      ? `Edit ${isIklanMode ? "Iklan / Banner" : "Acara PHBI"}`
+                      : `Buat ${isIklanMode ? "Iklan / Banner Baru" : "Acara PHBI Baru"}`}
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPhbiForm(false);
+                    setRawUploadFile(null);
+                    setResizeInfo("");
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold hover:bg-slate-200"
+                >
+                  Tutup
+                </button>
+              </div>
+
+              {/* LIVE PREVIEW BANNER STANDAR 1150x500 (2.3:1) */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-extrabold text-[#0F5132]">
+                    Pratinjau Tampilan Banner ({BANNER_STANDARD_WIDTH}×{BANNER_STANDARD_HEIGHT} px)
+                  </span>
+                  {resizeInfo && (
+                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                      {resizeInfo}
+                    </span>
+                  )}
+                </div>
+                <div className="rounded-2xl overflow-hidden border border-slate-200 bg-[#083324] aspect-[2.3/1] w-full max-w-2xl relative shadow-sm">
+                  <img
+                    src={normalizeDriveImageUrl(phbiForm.posterUrl || "") || "/posters/phbi-maulid-nabi.png"}
+                    alt="Pratinjau Banner"
+                    className={`w-full h-full ${phbiForm.modeTampil === "contain" ? "object-contain" : "object-cover"}`}
+                  />
+                  <div className="absolute bottom-2 right-2 px-2.5 py-1 rounded-full bg-slate-950/60 backdrop-blur-sm text-white text-[10px] font-bold border border-white/20">
+                    {isIklanMode && Number(phbiForm.nominalSaran || 0) <= 0 ? "Lihat Info Iklan →" : "Lihat Detail & Infaq →"}
+                  </div>
+                </div>
+              </div>
+
+              {/* Upload Gambar Otomatis Standarisasi + Pilih Preset */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-[#0F5132]">
+                      1. Upload Gambar dari HP / PC (Otomatis {BANNER_STANDARD_WIDTH}×{BANNER_STANDARD_HEIGHT} px)
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={processingImg}
+                      onChange={handleUploadPoster}
+                      className="w-full mt-1 p-2 text-xs border border-slate-200 rounded-xl bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700">2. Atau Pilih Desain Bawaan SIM</label>
+                    <select
+                      value={POSTER_PHBI_PRESET.some((p) => p.url === phbiForm.posterUrl) ? phbiForm.posterUrl : ""}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          setPhbiForm({ ...phbiForm, posterUrl: e.target.value, modeTampil: "cover" });
+                          setRawUploadFile(null);
+                          setResizeInfo(`Preset standar ${BANNER_STANDARD_WIDTH}×${BANNER_STANDARD_HEIGHT} px`);
+                        }
+                      }}
+                      className="app-select w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold"
+                    >
+                      <option value="">-- Gunakan Gambar Upload / URL Custom --</option>
+                      {POSTER_PHBI_PRESET.map((p) => (
+                        <option key={p.url} value={p.url}>{p.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Pengaturan Fit & Crop */}
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-bold text-slate-600">Mode Ukuran:</span>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeFitOrCrop("cover", cropPos)}
+                    className={`px-3 py-1.5 rounded-xl font-bold border transition ${
+                      phbiForm.modeTampil !== "contain"
+                        ? "bg-[#0F4C5C] text-white border-[#0F4C5C]"
+                        : "bg-white text-slate-600 border-slate-200"
+                    }`}
+                  >
+                    Penuh (Crop Rapi)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeFitOrCrop("contain", cropPos)}
+                    className={`px-3 py-1.5 rounded-xl font-bold border transition ${
+                      phbiForm.modeTampil === "contain"
+                        ? "bg-[#0F4C5C] text-white border-[#0F4C5C]"
+                        : "bg-white text-slate-600 border-slate-200"
+                    }`}
+                  >
+                    Utuh (Tidak Terpotong)
+                  </button>
+
+                  {rawUploadFile && phbiForm.modeTampil !== "contain" && (
+                    <div className="flex items-center gap-1.5 sm:ml-auto">
+                      <span className="font-bold text-slate-500">Posisi:</span>
+                      {(["top", "center", "bottom"] as CropPos[]).map((pos) => (
+                        <button
+                          key={pos}
+                          type="button"
+                          onClick={() => handleChangeFitOrCrop("cover", pos)}
+                          className={`px-2.5 py-1 rounded-lg font-bold border text-[11px] ${
+                            cropPos === pos ? "bg-[#0F5132] text-white border-[#0F5132]" : "bg-white text-slate-600 border-slate-200"
+                          }`}
+                        >
+                          {pos === "top" ? "Atas" : pos === "center" ? "Tengah" : "Bawah"}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600">Atau Tempel Link Gambar Custom (Google Drive / URL)</label>
+                  <input
+                    type="text"
+                    placeholder="https://drive.google.com/file/d/.../view"
+                    value={phbiForm.posterUrl.startsWith("data:") ? "" : phbiForm.posterUrl}
+                    onChange={(e) => {
+                      setPhbiForm({ ...phbiForm, posterUrl: e.target.value });
+                      setRawUploadFile(null);
+                      setResizeInfo("");
+                    }}
+                    className="app-input w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                  />
+                  {phbiForm.posterUrl.startsWith("data:") && (
+                    <p className="text-[10px] text-emerald-700 font-semibold mt-1">
+                      ✓ Menggunakan gambar hasil upload yang sudah distandarisasi ({BANNER_STANDARD_WIDTH}×{BANNER_STANDARD_HEIGHT} px).
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Detail Utama */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-slate-600">Judul Acara *</label>
-                  <input required type="text" placeholder="Contoh: Maulid Nabi Muhammad SAW" value={phbiForm.judul} onChange={(e) => setPhbiForm({ ...phbiForm, judul: e.target.value })} className="app-input w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
+                  <label className="text-xs font-bold text-slate-600">Judul {isIklanMode ? "Iklan / Banner" : "Acara"} *</label>
+                  <input required type="text" placeholder={isIklanMode ? "Contoh: Penerimaan Santri Baru" : "Contoh: Maulid Nabi Muhammad SAW"} value={phbiForm.judul} onChange={(e) => setPhbiForm({ ...phbiForm, judul: e.target.value })} className="app-input w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-600">Kategori</label>
-                  <select value={phbiForm.kategori} onChange={(e) => setPhbiForm({ ...phbiForm, kategori: e.target.value })} className="app-select w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold">
-                    <option value="PHBI">PHBI</option>
-                    <option value="Program Masjid">Program Masjid</option>
-                    <option value="Santunan">Santunan &amp; Sosial</option>
-                    <option value="Kegiatan Santri">Kegiatan Santri</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-600">Tanggal / Waktu</label>
-                  <input type="text" placeholder="Contoh: Sabtu, 12 Rabiul Awal" value={phbiForm.tanggal} onChange={(e) => setPhbiForm({ ...phbiForm, tanggal: e.target.value })} className="app-input w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-600">Saran Infaq Acara (Rp)</label>
-                  <input type="number" value={phbiForm.nominalSaran} onChange={(e) => setPhbiForm({ ...phbiForm, nominalSaran: Number(e.target.value) })} className="app-input w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-600">Bank / No. Rek Acara</label>
-                  <div className="grid grid-cols-2 gap-1.5 mt-1">
-                    <input type="text" placeholder="Bank" value={phbiForm.namaBank} onChange={(e) => setPhbiForm({ ...phbiForm, namaBank: e.target.value })} className="app-input px-2.5 py-2.5 rounded-xl border border-slate-200 text-xs" />
-                    <input type="text" placeholder="No. Rek" value={phbiForm.noRekening} onChange={(e) => setPhbiForm({ ...phbiForm, noRekening: e.target.value })} className="app-input px-2.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono" />
-                  </div>
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-600">Link QRIS Khusus PHBI</label>
-                  <input type="text" placeholder="Kosongkan jika pakai QRIS Masjid" value={phbiForm.qrisUrl} onChange={(e) => setPhbiForm({ ...phbiForm, qrisUrl: e.target.value })} className="app-input w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-600">Pilih Desain Poster Bawaan</label>
                   <select
-                    value={POSTER_PHBI_PRESET.some((p) => p.url === phbiForm.posterUrl) ? phbiForm.posterUrl : ""}
-                    onChange={(e) => {
-                      if (e.target.value) setPhbiForm({ ...phbiForm, posterUrl: e.target.value });
-                    }}
-                    className="app-select w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold"
+                    value={phbiForm.kategori}
+                    onChange={(e) => setPhbiForm({ ...phbiForm, kategori: e.target.value })}
+                    className="app-select w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold"
                   >
-                    <option value="">-- Gunakan Poster Custom URL --</option>
-                    {POSTER_PHBI_PRESET.map((p) => (
-                      <option key={p.url} value={p.url}>{p.label}</option>
+                    {KATEGORI_PHBI_IKLAN.map((k) => (
+                      <option key={k} value={k}>{k}</option>
                     ))}
                   </select>
                 </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600">{isIklanMode ? "Periode Tayang" : "Tanggal / Waktu"}</label>
+                  <input type="text" placeholder={isIklanMode ? "Contoh: Januari – Maret 2027" : "Contoh: Sabtu, 12 Rabiul Awal"} value={phbiForm.tanggal} onChange={(e) => setPhbiForm({ ...phbiForm, tanggal: e.target.value })} className="app-input w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
+                </div>
                 <div className="sm:col-span-2">
-                  <label className="text-xs font-bold text-slate-600">Atau Link Poster Custom (Drive/URL)</label>
-                  <input type="text" value={phbiForm.posterUrl} onChange={(e) => setPhbiForm({ ...phbiForm, posterUrl: e.target.value })} className="app-input w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 text-xs" />
+                  <label className="text-xs font-bold text-slate-600">Link Tujuan Saat Diklik (Opsional)</label>
+                  <input type="text" placeholder="Contoh: https://wa.me/628... atau kosongkan" value={phbiForm.linkTujuan} onChange={(e) => setPhbiForm({ ...phbiForm, linkTujuan: e.target.value })} className="app-input w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 text-xs" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600">Urutan Tampil Banner</label>
+                  <input type="number" min={1} value={phbiForm.urutanBanner} onChange={(e) => setPhbiForm({ ...phbiForm, urutanBanner: Number(e.target.value) })} className="app-input w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-bold" />
                 </div>
                 <div className="sm:col-span-2 lg:col-span-3">
-                  <label className="text-xs font-bold text-slate-600">Deskripsi Singkat Acara</label>
+                  <label className="text-xs font-bold text-slate-600">Deskripsi Singkat</label>
                   <textarea rows={2} value={phbiForm.deskripsi} onChange={(e) => setPhbiForm({ ...phbiForm, deskripsi: e.target.value })} className="app-input w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm" />
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
+
+              {/* Info Infaq / QRIS (tampil otomatis untuk PHBI, opsional collapsible untuk Iklan) */}
+              {isIklanMode && !showInfaqOpsional ? (
+                <button
+                  type="button"
+                  onClick={() => setShowInfaqOpsional(true)}
+                  className="text-xs font-bold text-[#0F4C5C] underline"
+                >
+                  + Tambahkan info Infaq / Rekening / QRIS khusus iklan ini (opsional)
+                </button>
+              ) : (
+                <div className="p-3.5 rounded-2xl bg-amber-50/50 border border-amber-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-slate-600">Saran Infaq (Rp)</label>
+                    <input type="number" value={phbiForm.nominalSaran} onChange={(e) => setPhbiForm({ ...phbiForm, nominalSaran: Number(e.target.value) })} className="app-input w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-600">Bank / No. Rek</label>
+                    <div className="grid grid-cols-2 gap-1.5 mt-1">
+                      <input type="text" placeholder="Bank" value={phbiForm.namaBank} onChange={(e) => setPhbiForm({ ...phbiForm, namaBank: e.target.value })} className="app-input px-2.5 py-2 rounded-xl border border-slate-200 text-xs bg-white" />
+                      <input type="text" placeholder="No. Rek" value={phbiForm.noRekening} onChange={(e) => setPhbiForm({ ...phbiForm, noRekening: e.target.value })} className="app-input px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-mono bg-white" />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-600">Link QRIS Khusus</label>
+                    <input type="text" placeholder="Kosongkan jika pakai QRIS Masjid" value={phbiForm.qrisUrl} onChange={(e) => setPhbiForm({ ...phbiForm, qrisUrl: e.target.value })} className="app-input w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white" />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <select value={phbiForm.statusAktif} onChange={(e) => setPhbiForm({ ...phbiForm, statusAktif: e.target.value })} className="app-select px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
                   <option value="AKTIF">Status: AKTIF</option>
                   <option value="SELESAI">Status: SELESAI</option>
@@ -478,63 +894,105 @@ export default function InfaqPhbiWorkspace({
                   <input type="checkbox" checked={phbiForm.tampilDiBanner} onChange={(e) => setPhbiForm({ ...phbiForm, tampilDiBanner: e.target.checked })} className="accent-[#0F5132]" />
                   Tampilkan di Poster Geser Dashboard
                 </label>
-                <button type="submit" className="ml-auto px-5 py-2.5 rounded-xl bg-[#0F5132] text-white text-xs font-bold">
-                  Simpan Acara PHBI
+                <button type="submit" disabled={processingImg} className="ml-auto px-5 py-2.5 rounded-xl bg-[#0F5132] text-white text-xs font-bold shadow hover:bg-[#0c4228]">
+                  {isIklanMode ? "Simpan Iklan Banner" : "Simpan Acara PHBI"}
                 </button>
               </div>
             </form>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {(data?.phbi || []).map((item: any) => (
-              <div key={item.id} className={`bg-white ${radius} border border-slate-200 shadow-sm overflow-hidden flex flex-col`}>
-                <div className="aspect-[2.3/1] w-full bg-slate-100 overflow-hidden relative">
-                  <img
-                    src={normalizeDriveImageUrl(item.posterUrl || "") || "/posters/phbi-maulid-nabi.png"}
-                    alt={item.judul}
-                    className="w-full h-full object-cover"
-                  />
-                  <span className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold shadow ${item.statusAktif === "AKTIF" ? "bg-emerald-600 text-white" : "bg-slate-600 text-white"}`}>
-                    {item.statusAktif}
-                  </span>
-                  {(item.tampilDiBanner ?? 1) === 1 && (
-                    <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#D4AF37] text-slate-950 shadow">
-                      Banner
-                    </span>
-                  )}
-                </div>
-                <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                  <div className="space-y-1">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">{item.kategori} • {item.tanggal || "Jadwal menyusul"}</p>
-                    <h4 className="text-sm font-extrabold text-slate-900">{item.judul}</h4>
-                    <p className="text-xs text-slate-600 line-clamp-2">{item.deskripsi}</p>
-                    <p className="text-xs font-bold text-[#0F5132] pt-1">
-                      Infaq saran: {formatRupiah(item.nominalSaran)}
-                    </p>
+          {/* Daftar Kartu PHBI & Iklan */}
+          {visiblePhbi.length === 0 ? (
+            <div className={`bg-white p-8 ${radius} border border-slate-200 text-center text-xs text-slate-500`}>
+              Belum ada data pada filter ini.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {visiblePhbi.map((item: any) => {
+                const isIklan = item.kategori === "Iklan / Banner";
+                const globalIdx = allPhbi.findIndex((x) => x.id === item.id);
+                return (
+                  <div key={item.id} className={`bg-white ${radius} border border-slate-200 shadow-sm overflow-hidden flex flex-col`}>
+                    <div className="aspect-[2.3/1] w-full bg-[#083324] overflow-hidden relative">
+                      <img
+                        src={normalizeDriveImageUrl(item.posterUrl || "") || "/posters/phbi-maulid-nabi.png"}
+                        alt={item.judul}
+                        className={`w-full h-full ${item.modeTampil === "contain" ? "object-contain" : "object-cover"}`}
+                      />
+                      <span className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold shadow ${isIklan ? "bg-[#0F4C5C] text-white" : item.statusAktif === "AKTIF" ? "bg-emerald-600 text-white" : "bg-slate-600 text-white"}`}>
+                        {isIklan ? "IKLAN" : item.statusAktif}
+                      </span>
+                      {(item.tampilDiBanner ?? 1) === 1 && (
+                        <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#D4AF37] text-slate-950 shadow">
+                          Slide #{item.urutanBanner || globalIdx + 1}
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                      <div className="space-y-1">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">{item.kategori} • {item.tanggal || "Aktif"}</p>
+                        <h4 className="text-sm font-extrabold text-slate-900">{item.judul}</h4>
+                        <p className="text-xs text-slate-600 line-clamp-2">{item.deskripsi}</p>
+                        {Number(item.nominalSaran || 0) > 0 && (
+                          <p className="text-xs font-bold text-[#0F5132] pt-1">
+                            Infaq saran: {formatRupiah(item.nominalSaran)}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+                        <button
+                          type="button"
+                          disabled={globalIdx <= 0}
+                          onClick={() => geserUrutan(globalIdx, -1)}
+                          title="Geser maju"
+                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold disabled:opacity-35 hover:bg-slate-200"
+                        >
+                          ▲
+                        </button>
+                        <button
+                          type="button"
+                          disabled={globalIdx >= allPhbi.length - 1}
+                          onClick={() => geserUrutan(globalIdx, 1)}
+                          title="Geser mundur"
+                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold disabled:opacity-35 hover:bg-slate-200"
+                        >
+                          ▼
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPhbiForm({
+                              ...emptyPhbi,
+                              ...item,
+                              linkTujuan: item.linkTujuan || "",
+                              urutanBanner: item.urutanBanner || globalIdx + 1,
+                              modeTampil: item.modeTampil === "contain" ? "contain" : "cover",
+                              tampilDiBanner: (item.tampilDiBanner ?? 1) === 1,
+                            });
+                            setRawUploadFile(null);
+                            setResizeInfo("");
+                            setShowInfaqOpsional(Number(item.nominalSaran || 0) > 0 || !!item.noRekening || !!item.qrisUrl);
+                            setShowPhbiForm(true);
+                            setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+                          }}
+                          className="flex-1 py-2 rounded-xl bg-slate-100 text-slate-800 text-xs font-bold hover:bg-slate-200"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => hapusPhbi(item)}
+                          className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold hover:bg-rose-100"
+                        >
+                          Hapus
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex gap-2 pt-2 border-t border-slate-100">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPhbiForm({ ...item, tampilDiBanner: (item.tampilDiBanner ?? 1) === 1 });
-                        setShowPhbiForm(true);
-                      }}
-                      className="flex-1 py-2 rounded-xl bg-slate-100 text-slate-800 text-xs font-bold hover:bg-slate-200"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => hapusPhbi(item)}
-                      className="px-3.5 py-2 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold hover:bg-rose-100"
-                    >
-                      Hapus
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -625,7 +1083,7 @@ export default function InfaqPhbiWorkspace({
         </div>
       )}
 
-      {/* Fallback Manual WA Links Modal (ketika Token Bot WA belum diisi) */}
+      {/* Fallback Manual WA Links Modal */}
       {waLinksModal && (
         <div className="fixed inset-0 z-[105] bg-slate-950/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 animate-soft-fade">
           <div className="bg-white w-full max-w-md rounded-3xl p-5 shadow-2xl border border-slate-200 space-y-3 animate-modal-pop">

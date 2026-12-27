@@ -13,30 +13,40 @@ export default function PosterCarousel({
     {
       id: -1,
       judul: "Maulid Nabi Muhammad SAW",
+      kategori: "PHBI",
       tanggal: "Agenda PHBI",
       deskripsi: "Masjid & Madrasah Asmaul Husna",
       posterUrl: "/posters/phbi-maulid-nabi.png",
+      urutanBanner: 1,
+      modeTampil: "cover",
     },
     {
       id: -2,
       judul: "Isra' Mi'raj Nabi Muhammad SAW",
+      kategori: "PHBI",
       tanggal: "Agenda PHBI",
       deskripsi: "Masjid & Madrasah Asmaul Husna",
       posterUrl: "/posters/phbi-isra-miraj.png",
+      urutanBanner: 2,
+      modeTampil: "cover",
     },
     {
       id: -3,
       judul: "Ramadhan Berkah & Santunan Yatim",
+      kategori: "Program Masjid",
       tanggal: "Program Masjid",
       deskripsi: "Masjid & Madrasah Asmaul Husna",
       posterUrl: "/posters/phbi-ramadhan.png",
+      urutanBanner: 3,
+      modeTampil: "cover",
     },
   ];
 
-  const activeBanner = (phbiList || []).filter(
-    (p: any) => p.statusAktif === "AKTIF" && (p.tampilDiBanner ?? 1) === 1
-  );
-  const slides = activeBanner.length >= 1 ? activeBanner.slice(0, 6) : defaultSlides;
+  const activeBanner = (phbiList || [])
+    .filter((p: any) => p.statusAktif === "AKTIF" && (p.tampilDiBanner ?? 1) === 1)
+    .sort((a: any, b: any) => Number(a.urutanBanner || 1) - Number(b.urutanBanner || 1) || a.id - b.id);
+
+  const slides = activeBanner.length >= 1 ? activeBanner.slice(0, 10) : defaultSlides;
 
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -85,28 +95,31 @@ export default function PosterCarousel({
       >
         {slides.map((item: any, idx: number) => {
           const imgSrc = normalizeDriveImageUrl(item.posterUrl || "") || "/posters/phbi-maulid-nabi.png";
+          const isPureAd =
+            item.kategori === "Iklan / Banner" &&
+            Number(item.nominalSaran || 0) <= 0 &&
+            !item.noRekening &&
+            !item.qrisUrl;
           return (
             <button
               key={item.id ?? idx}
               type="button"
               onClick={() => onSelectPhbi(item)}
-              className="relative w-full shrink-0 aspect-[21/9] sm:aspect-[2.3/1] min-h-[170px] sm:min-h-[240px] md:min-h-[290px] overflow-hidden text-left focus:outline-none"
+              className="relative w-full shrink-0 aspect-[2.3/1] overflow-hidden text-left focus:outline-none bg-[#083324]"
             >
               <img
                 src={imgSrc}
                 alt={item.judul || "Poster Kegiatan Masjid Asmaul Husna"}
-                className="w-full h-full object-cover"
+                className={`w-full h-full ${item.modeTampil === "contain" ? "object-contain" : "object-cover"}`}
               />
-              {/* Subtle click hint pill on bottom-right */}
-              <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-5 px-3 py-1.5 rounded-full bg-slate-950/60 backdrop-blur-md text-white text-[10px] sm:text-xs font-bold border border-white/20 hover:bg-[#0F5132] transition">
-                Lihat Detail & Infaq →
+              <div className="absolute bottom-2.5 right-3 sm:bottom-4 sm:right-5 px-3 py-1 sm:py-1.5 rounded-full bg-slate-950/60 backdrop-blur-md text-white text-[10px] sm:text-xs font-bold border border-white/20 hover:bg-[#0F5132] transition">
+                {isPureAd ? "Lihat Info Iklan →" : "Lihat Detail & Infaq →"}
               </div>
             </button>
           );
         })}
       </div>
 
-      {/* Subtle Arrow Controls (Tablet / PC & Hover) */}
       {slides.length > 1 && (
         <>
           <button
@@ -132,8 +145,7 @@ export default function PosterCarousel({
             ›
           </button>
 
-          {/* Dot Indicators */}
-          <div className="absolute bottom-3 left-4 sm:bottom-4 sm:left-6 flex items-center gap-1.5">
+          <div className="absolute bottom-2.5 left-4 sm:bottom-4 sm:left-6 flex items-center gap-1.5">
             {slides.map((_: any, i: number) => (
               <button
                 key={i}
@@ -143,10 +155,10 @@ export default function PosterCarousel({
                   e.stopPropagation();
                   setIndex(i);
                 }}
-                className={`h-2 rounded-full transition-all duration-300 ${
+                className={`h-1.5 sm:h-2 rounded-full transition-all duration-300 ${
                   i === index
-                    ? "w-7 bg-[#E6C768] shadow"
-                    : "w-2 bg-white/60 hover:bg-white/90"
+                    ? "w-6 sm:w-7 bg-[#E6C768] shadow"
+                    : "w-1.5 sm:w-2 bg-white/60 hover:bg-white/90"
                 }`}
               />
             ))}

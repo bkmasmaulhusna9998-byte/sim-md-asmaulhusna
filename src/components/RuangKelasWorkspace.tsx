@@ -8,6 +8,7 @@ import {
   DOA_HARIAN_KELAS_A,
 } from "@/lib/constants";
 import { normalizeDriveImageUrl } from "@/lib/drive";
+import { formatRupiah } from "@/lib/constants";
 import { useToast } from "@/components/ToastSystem";
 
 const PILIHAN_BARIS_IQRA = [
@@ -79,13 +80,15 @@ function getCapaianSummary(st: any, defaultMateri: string): string {
 export default function RuangKelasWorkspace({
   kelas,
   data,
+  staffUser,
   onRefresh,
 }: {
   kelas: "A" | "B" | "C";
   data: any;
+  staffUser?: any;
   onRefresh: () => void;
 }) {
-  const { notify } = useToast();
+  const { notify, askConfirm } = useToast();
   const isKelasB = kelas === "B";
   const [subMenu, setSubMenu] = useState<string>("presensi");
   const [tanggal, setTanggal] = useState<string>(getTodayLocal());
@@ -99,6 +102,39 @@ export default function RuangKelasWorkspace({
   const [dokJudul, setDokJudul] = useState("");
   const [dokDesk, setDokDesk] = useState("");
   const [dokUrl, setDokUrl] = useState("");
+
+  // State khusus tab Atur Infaq per kelas
+  const [filterInfaq, setFilterInfaq] = useState<"SEMUA" | "BELUM" | "LUNAS">("SEMUA");
+  const [cariInfaq, setCariInfaq] = useState("");
+  const [sendingAlert, setSendingAlert] = useState(false);
+  const [waLinksModal, setWaLinksModal] = useState<{ nama: string; noWa: string; url: string }[] | null>(null);
+  const [showRekKelas, setShowRekKelas] = useState(false);
+
+  const waliTarget =
+    (data?.staff || []).find((st: any) => st.waliKelas === kelas) ||
+    (staffUser?.waliKelas === kelas ? staffUser : null);
+  const [rekForm, setRekForm] = useState({
+    staffId: waliTarget?.id || 0,
+    namaBank: waliTarget?.namaBank || "",
+    noRekening: waliTarget?.noRekening || "",
+    atasNama: waliTarget?.atasNama || "",
+    nominalInfaq: waliTarget?.nominalInfaq || 50000,
+    qrisUrl: waliTarget?.qrisUrl || "",
+  });
+
+  useEffect(() => {
+    const wt =
+      (data?.staff || []).find((st: any) => st.waliKelas === kelas) ||
+      (staffUser?.waliKelas === kelas ? staffUser : null);
+    setRekForm({
+      staffId: wt?.id || 0,
+      namaBank: wt?.namaBank || "",
+      noRekening: wt?.noRekening || "",
+      atasNama: wt?.atasNama || "",
+      nominalInfaq: wt?.nominalInfaq || 50000,
+      qrisUrl: wt?.qrisUrl || "",
+    });
+  }, [kelas, data?.staff, staffUser]);
 
   const radius = data?.sim?.borderRadius || "rounded-2xl";
   const latarClass =
@@ -297,7 +333,105 @@ export default function RuangKelasWorkspace({
       body: JSON.stringify({ action: "UPDATE_STATUS_INFAQ_SANTRI", payload: { santriId: s.id, statusInfaqBulanIni: next } }),
     });
     onRefresh();
-    notify(`Infaq ${s.nama} ditandai ${next}.`, next === "LUNAS" ? "success" : "warning");
+    notify(`Infaq ${s.nama} ditandai ${next === "LUNAS" ? "LUNAS" : "BELUM LUNAS"}.`, next === "LUNAS" ? "success" : "warning");
+  };
+
+  const bulkInfaqKelas = async (targetStatus: "LUNAS" | "BELUM") => {
+    if (allSantriKelas.length === 0) return;
+    const ok = await askConfirm({
+      title: targetStatus === "BELUM" ? `Reset Infaq Kelas ${kelas}?` : `Tandai Semua Lunas (Kelas ${kelas})?`,
+      message:
+        targetStatus === "BELUM"
+          ? `Seluruh ${allSantriKelas.length} santri di Kelas ${kelas} akan diubah menjadi BELUM LUNAS (cocok saat memulai bulan baru).`
+          : `Seluruh ${allSantriKelas.length} santri di Kelas ${kelas} akan ditandai LUNAS.`,
+      confirmText: targetStatus === "BELUM" ? "Ya, Reset Bulan Baru" : "Ya, Tandai Semua Lunas",
+      danger: targetStatus === "BELUM",
+    });
+    if (!ok) return;
+    const res = await fetch("/api/sim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "BULK_STATUS_INFAQ_KELAS",
+        payload: { kelas, statusInfaqBulanIni: targetStatus },
+      }),
+    });
+    const json = await res.json();
+    if (json.ok) {
+      onRefresh();
+      notify(
+        targetStatus === "BELUM"
+          ? `Status infaq Kelas ${kelas} direset untuk bulan baru.`
+          : `Seluruh santri Kelas ${kelas} ditandai LUNAS.`,
+        targetStatus === "BELUM" ? "warning" : "success"
+      );
+    } else {
+      notify(json.error || "Gagal memperbarui status massal.", "error");
+    }
+  };
+
+  const kirimAlertInfaqKelas = async (santriIds?: number[]) => {
+    const belumIds = allSantriKelas
+      .filter((s: any) => s.statusInfaqBulanIni !== "LUNAS")
+      .map((s: any) => s.id);
+    const ids = santriIds || belumIds;
+    if (ids.length === 0) {
+      notify("Semua santri di kelas ini sudah LUNAS.", "info");
+      return;
+    }
+    setSendingAlert(true);
+    try {
+      const res = await fetch("/api/sim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "KIRIM_ALERT_INFAQ_WA",
+          payload: { santriIds: ids, kelas, pengirim: staffUser?.nama || `Wali Kelas ${kelas}` },
+        }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        onRefresh();
+        if (json.sentCount > 0) {
+          notify(
+            `Pengingat WA terkirim ke ${json.sentCount} wali santri Kelas ${kelas}.`,
+            "success",
+            "Alert WA Infaq"
+          );
+        } else if (json.waLinks?.length > 0) {
+          setWaLinksModal(json.waLinks);
+          notify("Token Bot WA belum aktif — gunakan tombol Kirim WA Manual.", "warning");
+        } else {
+          notify(
+            json.skippedNoWa > 0
+              ? `${json.skippedNoWa} santri belum memiliki nomor WA terdaftar.`
+              : "Tidak ada pengingat yang perlu dikirim.",
+            "info"
+          );
+        }
+      } else {
+        notify(json.error || "Gagal mengirim alert WA.", "error");
+      }
+    } catch {
+      notify("Gangguan koneksi saat mengirim alert WA.", "error");
+    }
+    setSendingAlert(false);
+  };
+
+  const simpanRekKelas = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch("/api/sim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "SAVE_INFAQ_PERSONAL", payload: rekForm }),
+    });
+    const json = await res.json();
+    if (json.ok) {
+      onRefresh();
+      notify(`Rekening & QRIS Infaq Kelas ${kelas} disimpan.`, "success");
+    } else {
+      notify(json.error || "Gagal menyimpan rekening kelas.", "error");
+    }
   };
 
   const downloadTemplateExcel = () => {
@@ -377,11 +511,24 @@ export default function RuangKelasWorkspace({
   const top3Hadir = [...santriKelas].sort((a, b) => (b.totalHadir || 0) - (a.totalHadir || 0)).slice(0, 3);
   const bottomThree = [...santriKelas].sort((a, b) => (a.totalPoin || 0) - (b.totalPoin || 0)).slice(0, 3);
 
+  const totalLunasKelas = allSantriKelas.filter((s: any) => s.statusInfaqBulanIni === "LUNAS").length;
+  const totalBelumKelas = allSantriKelas.length - totalLunasKelas;
+  const santriInfaqList = allSantriKelas.filter((s: any) => {
+    if (filterInfaq === "LUNAS" && s.statusInfaqBulanIni !== "LUNAS") return false;
+    if (filterInfaq === "BELUM" && s.statusInfaqBulanIni === "LUNAS") return false;
+    if (cariInfaq.trim()) {
+      const q = cariInfaq.toLowerCase();
+      return s.nama.toLowerCase().includes(q) || (s.namaOrtu || "").toLowerCase().includes(q);
+    }
+    return true;
+  });
+
   const subMenus = [
     { id: "presensi", label: "Presensi & Capaian" },
     ...(isKelasB ? [{ id: "klasemen", label: "Klasemen Point" }] : []),
     { id: "jadwal", label: "Atur Jadwal" },
     { id: "santri", label: "Data Santri" },
+    { id: "infaq", label: "Atur Infaq" },
     { id: "dokumentasi", label: "Dokumentasi" },
   ];
 
@@ -413,7 +560,7 @@ export default function RuangKelasWorkspace({
       </div>
 
       {/* Sub-Menu Pill Rounded */}
-      <div className={`grid grid-cols-2 ${isKelasB ? "sm:grid-cols-3 lg:grid-cols-5" : "sm:grid-cols-4"} gap-2`}>
+      <div className={`grid grid-cols-2 sm:grid-cols-3 ${isKelasB ? "lg:grid-cols-6" : "lg:grid-cols-5"} gap-2`}>
         {subMenus.map((m) => (
           <button
             key={m.id}
@@ -973,6 +1120,221 @@ export default function RuangKelasWorkspace({
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* ATUR INFAQ PER KELAS (A / B / C) */}
+      {subMenu === "infaq" && (
+        <div className="space-y-4">
+          {/* Ringkasan Lunas vs Belum */}
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm text-center">
+              <p className="text-[11px] font-bold text-slate-500">Total Santri</p>
+              <p className="text-xl sm:text-2xl font-extrabold text-[#0F4C5C] mt-0.5">{allSantriKelas.length}</p>
+            </div>
+            <div className="bg-emerald-50 p-3.5 rounded-2xl border border-emerald-200 shadow-sm text-center">
+              <p className="text-[11px] font-bold text-emerald-700">Sudah Lunas</p>
+              <p className="text-xl sm:text-2xl font-extrabold text-[#0F5132] mt-0.5">{totalLunasKelas}</p>
+            </div>
+            <div className="bg-amber-50 p-3.5 rounded-2xl border border-amber-200 shadow-sm text-center">
+              <p className="text-[11px] font-bold text-amber-800">Belum Lunas</p>
+              <p className="text-xl sm:text-2xl font-extrabold text-amber-900 mt-0.5">{totalBelumKelas}</p>
+            </div>
+          </div>
+
+          {/* Kontrol Filter, Alert WA & Reset Bulan Baru */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex flex-wrap gap-1.5">
+                {([
+                  { id: "SEMUA", label: `Semua (${allSantriKelas.length})` },
+                  { id: "BELUM", label: `Belum (${totalBelumKelas})` },
+                  { id: "LUNAS", label: `Lunas (${totalLunasKelas})` },
+                ] as const).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setFilterInfaq(f.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+                      filterInfaq === f.id
+                        ? "bg-[#0F5132] text-white border-[#0F5132]"
+                        : "bg-slate-50 text-slate-600 border-slate-200 hover:border-[#0F5132]"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                placeholder="Cari santri / wali..."
+                value={cariInfaq}
+                onChange={(e) => setCariInfaq(e.target.value)}
+                className="app-input px-3.5 py-2 text-xs rounded-xl border border-slate-200 w-full sm:w-56"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={sendingAlert || totalBelumKelas === 0}
+                onClick={() => kirimAlertInfaqKelas()}
+                className="px-4 py-2 rounded-xl bg-[#0F4C5C] text-white text-xs font-bold shadow-sm hover:bg-[#0b3a46] disabled:bg-slate-200 disabled:text-slate-500 transition"
+              >
+                {sendingAlert ? "Mengirim..." : `Alert WA Belum Lunas (${totalBelumKelas})`}
+              </button>
+              <button
+                type="button"
+                onClick={() => bulkInfaqKelas("LUNAS")}
+                className="px-3.5 py-2 rounded-xl bg-emerald-50 text-[#0F5132] border border-emerald-200 text-xs font-bold hover:bg-emerald-100 transition"
+              >
+                ✓ Tandai Semua Lunas
+              </button>
+              <button
+                type="button"
+                onClick={() => bulkInfaqKelas("BELUM")}
+                className="px-3.5 py-2 rounded-xl bg-amber-50 text-amber-900 border border-amber-200 text-xs font-bold hover:bg-amber-100 transition"
+              >
+                ↻ Reset Bulan Baru
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowRekKelas((v) => !v)}
+                className="sm:ml-auto px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200 transition"
+              >
+                {showRekKelas ? "▲ Tutup Rekening" : "⚙ Rekening & QRIS Kelas"}
+              </button>
+            </div>
+
+            {/* Accordion Pengaturan Rekening & QRIS Kelas */}
+            {showRekKelas && (
+              <form onSubmit={simpanRekKelas} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3 animate-modal-pop">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold text-[#0F4C5C]">Rekening &amp; QRIS Infaq Kelas {kelas}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {waliTarget
+                        ? `Tersimpan pada akun wali kelas: ${waliTarget.nama} • Nominal: ${formatRupiah(rekForm.nominalInfaq)}`
+                        : `Belum ada akun guru dengan tugas Wali Kelas ${kelas}. Atur dulu di Menu 7 → Akun Guru.`}
+                    </p>
+                  </div>
+                </div>
+                {waliTarget && (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      <input type="text" placeholder="Bank (BSI/BRI)" value={rekForm.namaBank} onChange={(e) => setRekForm({ ...rekForm, namaBank: e.target.value })} className="app-input px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white" />
+                      <input type="text" placeholder="No. Rekening" value={rekForm.noRekening} onChange={(e) => setRekForm({ ...rekForm, noRekening: e.target.value })} className="app-input px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white font-mono" />
+                      <input type="text" placeholder="Atas Nama" value={rekForm.atasNama} onChange={(e) => setRekForm({ ...rekForm, atasNama: e.target.value })} className="app-input px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white" />
+                      <input type="number" placeholder="Nominal (Rp)" value={rekForm.nominalInfaq} onChange={(e) => setRekForm({ ...rekForm, nominalInfaq: Number(e.target.value) })} className="app-input px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white" />
+                      <input type="text" placeholder="Link Gambar QRIS Kelas (Drive/URL)" value={rekForm.qrisUrl} onChange={(e) => setRekForm({ ...rekForm, qrisUrl: e.target.value })} className="app-input sm:col-span-2 lg:col-span-4 px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white" />
+                    </div>
+                    <button type="submit" className="px-5 py-2.5 rounded-xl bg-[#0F5132] text-white text-xs font-bold shadow-sm hover:bg-[#0c4228]">
+                      Simpan Rekening &amp; QRIS Kelas {kelas}
+                    </button>
+                  </>
+                )}
+              </form>
+            )}
+          </div>
+
+          {/* Kartu Daftar Santri Infaq */}
+          {santriInfaqList.length === 0 ? (
+            <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-xs text-slate-500">
+              {allSantriKelas.length === 0
+                ? `Belum ada santri di Kelas ${kelas}. Tambahkan di tab Data Santri.`
+                : "Tidak ada santri yang cocok dengan filter ini."}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {santriInfaqList.map((s: any, idx: number) => {
+                const lunas = s.statusInfaqBulanIni === "LUNAS";
+                return (
+                  <div
+                    key={s.id}
+                    className={`bg-white p-4 rounded-2xl border shadow-sm flex items-center justify-between gap-3 transition ${
+                      lunas ? "border-emerald-200/90" : "border-amber-200"
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-lg bg-slate-100 text-slate-600">#{idx + 1}</span>
+                        <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${lunas ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
+                          {lunas ? "LUNAS" : "BELUM LUNAS"}
+                        </span>
+                      </div>
+                      <h4 className="text-sm font-extrabold text-slate-900 mt-1 truncate">{s.nama}</h4>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        Wali: {s.namaOrtu} • WA: {s.noWaOrtu || "Belum ada"}
+                      </p>
+                      {s.terakhirAlertInfaq && (
+                        <p className="text-[10px] text-emerald-700 font-semibold mt-0.5">
+                          Alert terakhir: {s.terakhirAlertInfaq}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleInfaqQuick(s)}
+                        className={`px-3 py-2 rounded-xl text-[11px] font-bold border transition whitespace-nowrap ${
+                          lunas
+                            ? "bg-slate-50 text-slate-700 border-slate-200 hover:bg-amber-50 hover:border-amber-300"
+                            : "bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 shadow-sm"
+                        }`}
+                      >
+                        {lunas ? "Tandai Belum" : "✓ Lunas"}
+                      </button>
+                      {!lunas && (
+                        <button
+                          type="button"
+                          disabled={sendingAlert}
+                          onClick={() => kirimAlertInfaqKelas([s.id])}
+                          className="px-3 py-1.5 rounded-xl bg-[#0F4C5C] text-white text-[11px] font-bold hover:bg-[#0b3a46] transition"
+                        >
+                          Alert WA
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Popup Fallback Kirim WA Manual */}
+          {waLinksModal && (
+            <div className="fixed inset-0 z-[105] bg-slate-950/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 animate-soft-fade">
+              <div className="bg-white w-full max-w-md rounded-3xl p-5 shadow-2xl border border-slate-200 space-y-3 animate-modal-pop">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-extrabold text-[#0F4C5C]">Kirim Pengingat Infaq Kelas {kelas}</h3>
+                  <button type="button" onClick={() => setWaLinksModal(null)} className="w-8 h-8 rounded-xl bg-slate-100 text-xs font-bold">✕</button>
+                </div>
+                <p className="text-xs text-slate-600">
+                  Token Bot WA belum aktif. Klik tombol di bawah untuk membuka chat WhatsApp siap kirim:
+                </p>
+                <div className="max-h-60 overflow-y-auto space-y-2">
+                  {waLinksModal.map((l, idx) => (
+                    <a
+                      key={idx}
+                      href={l.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between p-3 rounded-2xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-slate-900 truncate">{l.nama}</p>
+                        <p className="text-[11px] font-mono text-slate-600">{l.noWa}</p>
+                      </div>
+                      <span className="px-3 py-1.5 rounded-xl bg-[#0F5132] text-white text-[11px] font-bold shrink-0">
+                        Buka WA →
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

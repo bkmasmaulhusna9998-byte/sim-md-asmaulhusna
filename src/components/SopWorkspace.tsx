@@ -13,6 +13,7 @@ export default function SopWorkspace({ data, onRefresh }: { data: any; onRefresh
     kategori: "Tata Tertib",
     isi: "",
     urutan: (data?.sop?.length || 0) + 1,
+    filePdfUrl: "",
     statusPublish: "PUBLISHED",
   };
   const [form, setForm] = useState(emptyForm);
@@ -78,7 +79,7 @@ export default function SopWorkspace({ data, onRefresh }: { data: any; onRefresh
             Manajemen SOP &amp; Peraturan Madrasah
           </h2>
           <p className="text-xs text-slate-500">
-            SOP berstatus <b>Published</b> otomatis tampil di Portal Umum, formulir pendaftaran santri baru, dan Surat Persetujuan.
+            Isi teks utama untuk wajib-scroll persetujuan orangtua &amp; Kop Surat A4. Anda juga bisa menambahkan lampiran link PDF resmi bila diperlukan.
           </p>
         </div>
         <button
@@ -113,6 +114,10 @@ export default function SopWorkspace({ data, onRefresh }: { data: any; onRefresh
           <div>
             <label className="text-xs font-bold text-slate-600">Isi Peraturan / Poin SOP *</label>
             <textarea required rows={5} placeholder="Tuliskan poin-poin SOP dengan rapi (gunakan Enter untuk baris baru)..." value={form.isi} onChange={(e) => setForm({ ...form, isi: e.target.value })} className="app-input w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm leading-relaxed" />
+          </div>
+          <div>
+            <label className="text-xs font-bold text-slate-600">Link Lampiran PDF Resmi (Opsional — Google Drive / URL)</label>
+            <input type="text" placeholder="Kosongkan jika cukup teks di atas, atau tempel link PDF SK bertanda tangan" value={form.filePdfUrl || ""} onChange={(e) => setForm({ ...form, filePdfUrl: e.target.value })} className="app-input w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs" />
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
@@ -157,7 +162,7 @@ export default function SopWorkspace({ data, onRefresh }: { data: any; onRefresh
                     <button type="button" onClick={() => togglePublish(sop)} className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition ${pub ? "bg-amber-50 text-amber-800 border-amber-200" : "bg-[#0F5132] text-white border-[#0F5132]"}`}>
                       {pub ? "Jadikan Draft" : "Publish ke Umum"}
                     </button>
-                    <button type="button" onClick={() => { setForm(sop); setShowForm(true); }} className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold hover:bg-slate-200">
+                    <button type="button" onClick={() => { setForm({ ...emptyForm, ...sop, filePdfUrl: sop.filePdfUrl || "" }); setShowForm(true); }} className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold hover:bg-slate-200">
                       Edit
                     </button>
                     <button type="button" onClick={() => deleteSop(sop)} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-[11px] font-bold hover:bg-rose-100">
@@ -168,6 +173,18 @@ export default function SopWorkspace({ data, onRefresh }: { data: any; onRefresh
                 <p className="text-xs sm:text-sm text-slate-600 whitespace-pre-line leading-relaxed border-t border-slate-100 pt-2.5">
                   {sop.isi}
                 </p>
+                {sop.filePdfUrl && (
+                  <div className="pt-1">
+                    <a
+                      href={sop.filePdfUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-[#0F4C5C] border border-slate-200 text-[11px] font-bold hover:bg-emerald-50 hover:text-[#0F5132] transition"
+                    >
+                      📄 Lihat / Unduh Lampiran PDF →
+                    </a>
+                  </div>
+                )}
               </div>
             );
           })
