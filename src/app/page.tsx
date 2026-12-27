@@ -3,11 +3,19 @@ import React, { useEffect, useState } from "react";
 import LogoMadrasah from "@/components/LogoMadrasah";
 import RuangKelasWorkspace from "@/components/RuangKelasWorkspace";
 import MasterSimWorkspace from "@/components/MasterSimWorkspace";
-import { DAFTAR_MENU_INTERNAL } from "@/lib/constants";
+import InfaqPhbiWorkspace from "@/components/InfaqPhbiWorkspace";
+import BotWaWorkspace from "@/components/BotWaWorkspace";
+import SopWorkspace from "@/components/SopWorkspace";
+import PendaftaranWorkspace from "@/components/PendaftaranWorkspace";
+import PosterCarousel from "@/components/PosterCarousel";
+import PendaftaranModal from "@/components/PendaftaranModal";
+import AktivasiOrtuModal from "@/components/AktivasiOrtuModal";
+import { ToastProvider, useToast } from "@/components/ToastSystem";
+import { DAFTAR_MENU_INTERNAL, HARI_MINGGUAN, formatRupiah } from "@/lib/constants";
 import { normalizeDriveImageUrl } from "@/lib/drive";
 
 function formatCapaianText(pr: any): string {
-  if (!pr || pr.statusHadir !== "Masuk") return "-";
+  if (!pr || pr.statusHadir !== "Masuk") return "—";
   if (pr.jenisCapaian === "Iqra") {
     const jilid = pr.iqraJilid || "Iqra";
     const hal = pr.iqraHalaman ? ` Hal ${pr.iqraHalaman}` : "";
@@ -20,61 +28,61 @@ function formatCapaianText(pr: any): string {
     const ayat = pr.quranAyat ? ` (${pr.quranAyat})` : "";
     return `${juz}${surat}${ayat}`;
   }
-  return [pr.doaAdab, pr.catatanGuru].filter(Boolean).join(" — ") || pr.jenisCapaian || "-";
+  return [pr.doaAdab, pr.catatanGuru].filter(Boolean).join(" — ") || pr.jenisCapaian || "—";
 }
 
-export default function HomePage() {
+function SimAppContent() {
+  const { notify, askConfirm } = useToast();
   const [data, setData] = useState<any>(null);
   const [mode, setMode] = useState<"UMUM" | "INTERNAL">("UMUM");
-  const [tabUmum, setTabUmum] = useState<"dashboard" | "ortu" | "infaq" | "aduan">("dashboard");
+  const [tabUmum, setTabUmum] = useState<"dashboard" | "ortu" | "infaq" | "sop" | "aduan">("dashboard");
+  const [tabOrtu, setTabOrtu] = useState<"belajar" | "capaian" | "kehadiran" | "infaq" | "saran">("belajar");
   const [menuInternal, setMenuInternal] = useState<string>("1");
 
   const [staffUser, setStaffUser] = useState<any>(null);
   const [loginUser, setLoginUser] = useState("");
   const [loginPass, setLoginPass] = useState("");
+  const [loggingInStaff, setLoggingInStaff] = useState(false);
 
-  const [ortuKelas, setOrtuKelas] = useState<"A" | "B" | "C">("A");
+  const [ortuKelas, setOrtuKelas] = useState<"A" | "B" | "C">("B");
   const [ortuUser, setOrtuUser] = useState("");
   const [ortuPass, setOrtuPass] = useState("");
+  const [loggingInOrtu, setLoggingInOrtu] = useState(false);
   const [loggedOrtu, setLoggedOrtu] = useState<any>(null);
+
+  const [showDaftarModal, setShowDaftarModal] = useState(false);
+  const [showAktivasiModal, setShowAktivasiModal] = useState(false);
+  const [selectedPhbiModal, setSelectedPhbiModal] = useState<any>(null);
+  const [openSopId, setOpenSopId] = useState<number | null>(null);
 
   const [aduanNama, setAduanNama] = useState("");
   const [aduanKategori, setAduanKategori] = useState("Saran");
   const [aduanPesan, setAduanPesan] = useState("");
 
-  const [waTargets, setWaTargets] = useState<string[]>(["ORTU_GURU"]);
-  const [waJudul, setWaJudul] = useState("");
-  const [waIsi, setWaIsi] = useState("");
-  const [waCfgForm, setWaCfgForm] = useState<any>({});
-  const [infaqForm, setInfaqForm] = useState<any>({});
-
   const loadData = async () => {
-    const res = await fetch("/api/sim");
-    const json = await res.json();
-    if (json.ok) {
-      setData(json);
-      setWaCfgForm(json.waConfig || {});
+    try {
+      const res = await fetch("/api/sim");
+      const json = await res.json();
+      if (json.ok) {
+        setData(json);
+      }
+    } catch {
+      notify("Gagal memuat data dari server.", "error");
     }
   };
 
   useEffect(() => {
     loadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    if (staffUser) {
-      const fresh = (data?.staff || []).find((s: any) => s.id === staffUser.id) || staffUser;
-      setInfaqForm({
-        staffId: fresh.id, namaBank: fresh.namaBank || "", noRekening: fresh.noRekening || "",
-        atasNama: fresh.atasNama || "", nominalInfaq: fresh.nominalInfaq || 50000, qrisUrl: fresh.qrisUrl || "",
-      });
-    }
-  }, [staffUser, data]);
 
   if (!data) {
     return (
-      <div className="min-h-screen flex items-center justify-center font-bold text-sm sm:text-base text-[#0F5132] p-4 text-center">
-        Memuat SIM Madrasah Asmaul Husna...
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
+        <img src="/logo-madrasah.png" alt="Logo Madrasah Asmaul Husna" className="w-20 h-20 rounded-full object-contain animate-pulse" />
+        <p className="font-extrabold text-sm sm:text-base text-[#0F5132]">
+          Memuat SIM Madrasah Asmaul Husna...
+        </p>
       </div>
     );
   }
@@ -85,364 +93,995 @@ export default function HomePage() {
 
   const allowedMenus: string[] = staffUser
     ? staffUser.role === "DEVELOPER"
-      ? ["1", "2", "3", "4", "5", "6", "7", "8"]
-      : JSON.parse(staffUser.hakAksesMenu || '["1"]')
+      ? ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
+      : (() => {
+          try {
+            return JSON.parse(staffUser.hakAksesMenu || '["1"]');
+          } catch {
+            return ["1"];
+          }
+        })()
     : [];
 
   const getWaliKelasByKelas = (kls: string) => (data.staff || []).find((s: any) => s.waliKelas === kls);
+  const publishedSop = (data.sop || []).filter((s: any) => s.statusPublish === "PUBLISHED");
+  const activePhbi = (data.phbi || []).filter((p: any) => p.statusAktif === "AKTIF");
+  const pendingRegCount = (data.pendaftaran || []).filter((r: any) => r.statusTerima === "MENUNGGU").length;
+  const belumLunasCount = (data.santri || []).filter((s: any) => s.statusInfaqBulanIni !== "LUNAS").length;
+
+  // Data Wali Santri yang sedang login
   const santriOrtu = loggedOrtu ? (data.santri || []).find((s: any) => s.id === loggedOrtu.santriId) : null;
   const capaianOrtu = loggedOrtu ? (data.presensi || []).filter((p: any) => p.santriId === loggedOrtu.santriId) : [];
+  const hadirOrtu = capaianOrtu.filter((c: any) => c.statusHadir === "Masuk").length;
+  const izinOrtu = capaianOrtu.filter((c: any) => c.statusHadir === "Izin").length;
+  const sakitOrtu = capaianOrtu.filter((c: any) => c.statusHadir === "Sakit").length;
+  const alpaOrtu = capaianOrtu.filter((c: any) => c.statusHadir === "Tanpa Keterangan").length;
+  const dokKelasOrtu = santriOrtu ? (data.dok || []).filter((d: any) => d.kelas === santriOrtu.kelas) : [];
+  const jadwalOrtu = santriOrtu
+    ? HARI_MINGGUAN.map((hari) => {
+        const targetSub = santriOrtu.kelas === "A" ? (santriOrtu.subKelas || "A Kecil") : "UMUM";
+        const found = (data.jadwal || []).find(
+          (j: any) => j.kelas === santriOrtu.kelas && j.subKelas === targetSub && j.hari === hari
+        );
+        return {
+          hari,
+          materi: found?.materi || (santriOrtu.kelas === "C" ? "Hafalan Al-Quran" : "Iqra"),
+        };
+      })
+    : [];
+
+  // #1: Kunci tombol navigasi header saat sudah login
+  const handleSwitchMode = async (target: "UMUM" | "INTERNAL") => {
+    if (target === mode) return;
+    if (mode === "INTERNAL" && staffUser && target === "UMUM") {
+      const ok = await askConfirm({
+        title: "Keluar dari Panel Internal?",
+        message: "Anda masih login di Panel Internal. Untuk keamanan, silakan keluar (logout) terlebih dahulu sebelum berpindah ke Portal Umum.",
+        confirmText: "Keluar & Pindah",
+        cancelText: "Tetap di Internal",
+      });
+      if (!ok) return;
+      setStaffUser(null);
+      setLoginUser("");
+      setLoginPass("");
+      setMode("UMUM");
+      notify("Anda telah keluar dari Panel Internal.", "info");
+      return;
+    }
+    if (mode === "UMUM" && loggedOrtu && target === "INTERNAL") {
+      const ok = await askConfirm({
+        title: "Keluar dari Portal Wali Santri?",
+        message: "Anda masih login sebagai Wali Santri. Silakan keluar terlebih dahulu sebelum membuka Login Internal.",
+        confirmText: "Keluar & Buka Login",
+        cancelText: "Tetap di Portal Ortu",
+      });
+      if (!ok) return;
+      setLoggedOrtu(null);
+      setOrtuUser("");
+      setOrtuPass("");
+      setMode("INTERNAL");
+      notify("Anda telah keluar dari Portal Wali Santri.", "info");
+      return;
+    }
+    setMode(target);
+  };
+
+  // #14: Submit Login Internal dengan Enter
+  const handleLoginStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loginUser.trim() || !loginPass) {
+      notify("Masukkan username dan password terlebih dahulu.", "warning");
+      return;
+    }
+    setLoggingInStaff(true);
+    try {
+      const res = await fetch("/api/sim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "LOGIN_STAFF", payload: { username: loginUser.trim(), password: loginPass } }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        setStaffUser(json.user);
+        let menus: string[] = ["1"];
+        if (json.user.role === "DEVELOPER") {
+          menus = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+        } else {
+          try {
+            menus = JSON.parse(json.user.hakAksesMenu || '["1"]');
+          } catch {
+            menus = ["1"];
+          }
+        }
+        setMenuInternal(menus[0] || "1");
+        setLoginPass("");
+        notify(`Selamat datang, ${json.user.nama}!`, "success", "Login Berhasil");
+      } else {
+        notify(json.error || "Username atau password salah.", "error");
+      }
+    } catch {
+      notify("Koneksi gagal saat login.", "error");
+    }
+    setLoggingInStaff(false);
+  };
+
+  // #14: Submit Login Orangtua dengan Enter
+  const handleLoginOrtu = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ortuUser.trim() || !ortuPass) {
+      notify("Masukkan username dan password wali santri.", "warning");
+      return;
+    }
+    setLoggingInOrtu(true);
+    try {
+      const res = await fetch("/api/sim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "LOGIN_ORTU", payload: { kelas: ortuKelas, username: ortuUser.trim(), password: ortuPass } }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        setLoggedOrtu(json.ortu);
+        setTabOrtu("belajar");
+        setOrtuPass("");
+        notify("Selamat datang di Portal Wali Santri!", "success");
+      } else {
+        notify(json.error || "Login gagal. Periksa kelas, username, dan password.", "error");
+      }
+    } catch {
+      notify("Koneksi gagal saat login.", "error");
+    }
+    setLoggingInOrtu(false);
+  };
+
+  const handleKirimAduan = async (e: React.FormEvent, defaultNama?: string) => {
+    e.preventDefault();
+    if (!aduanPesan.trim()) {
+      notify("Tuliskan isi pesan saran atau kritik terlebih dahulu.", "warning");
+      return;
+    }
+    await fetch("/api/sim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "KIRIM_ADUAN",
+        payload: { namaPengirim: aduanNama.trim() || defaultNama || "", kategori: aduanKategori, pesan: aduanPesan.trim() },
+      }),
+    });
+    setAduanNama("");
+    setAduanPesan("");
+    loadData();
+    notify("Jazakumullahu Khairan, masukan Anda telah diterima pengurus.", "success", "Terkirim");
+  };
+
+  const handleLogoutStaff = async () => {
+    const ok = await askConfirm({
+      title: "Keluar dari Panel Internal?",
+      message: "Sesi internal Anda akan diakhiri.",
+      confirmText: "Keluar",
+    });
+    if (!ok) return;
+    setStaffUser(null);
+    setLoginUser("");
+    setLoginPass("");
+    notify("Anda berhasil logout.", "info");
+  };
+
+  const handleLogoutOrtu = async () => {
+    const ok = await askConfirm({
+      title: "Keluar dari Portal Wali Santri?",
+      message: "Anda akan kembali ke halaman utama Portal Umum.",
+      confirmText: "Keluar",
+    });
+    if (!ok) return;
+    setLoggedOrtu(null);
+    setOrtuUser("");
+    setOrtuPass("");
+    setTabUmum("dashboard");
+    notify("Anda telah keluar dari Portal Wali Santri.", "info");
+  };
 
   return (
     <div style={fontStyle} className="min-h-screen flex flex-col overflow-x-hidden">
-      {/* HEADER RESPONSIF HP / TABLET / PC */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            <LogoMadrasah logoUrl={sim.logoUrl} size={44} />
+      {/* HEADER PROPORSIONAL & TERKUNCI SAAT LOGIN */}
+      <header className="no-print bg-white/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 shadow-sm">
+        <div className="max-w-7xl mx-auto px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <LogoMadrasah logoUrl={sim.logoUrl} size={46} />
             <div className="min-w-0">
-              <h1 className="text-base sm:text-xl font-extrabold text-[#0F5132] tracking-tight truncate">
+              <h1 className="text-sm sm:text-lg lg:text-xl font-extrabold text-[#0F5132] tracking-tight truncate">
                 {sim.namaMadrasah}
               </h1>
-              <p className="text-[11px] sm:text-xs font-semibold text-[#0F4C5C] truncate">{sim.subJudul}</p>
+              <p className="text-[10px] sm:text-xs font-semibold text-[#0F4C5C] truncate">
+                {sim.subJudul}
+              </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
-              onClick={() => setMode("UMUM")}
-              className={`px-3 sm:px-4 py-2 text-xs font-bold rounded-xl transition text-center ${
-                mode === "UMUM" ? "bg-[#0F5132] text-white shadow" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              type="button"
+              onClick={() => handleSwitchMode("UMUM")}
+              className={`px-3 sm:px-4 py-2 text-[11px] sm:text-xs font-bold rounded-xl transition flex items-center gap-1.5 ${
+                mode === "UMUM"
+                  ? "bg-[#0F5132] text-white shadow-sm"
+                  : staffUser
+                  ? "bg-slate-100 text-slate-400 border border-slate-200 hover:bg-slate-200"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
               }`}
+              title={staffUser ? "Keluar dari Panel Internal untuk pindah" : "Portal Umum"}
             >
-              Portal Umum
+              {staffUser && mode === "INTERNAL" && <span className="text-[10px]">🔒</span>}
+              <span className="hidden sm:inline">Portal </span>Umum
             </button>
             <button
-              onClick={() => setMode("INTERNAL")}
-              className={`px-3 sm:px-4 py-2 text-xs font-bold rounded-xl border transition text-center truncate ${
-                mode === "INTERNAL" ? "bg-[#0F4C5C] text-white border-[#D4AF37] shadow" : "bg-amber-50 text-[#0F4C5C] border-[#D4AF37]"
+              type="button"
+              onClick={() => handleSwitchMode("INTERNAL")}
+              className={`px-3 sm:px-4 py-2 text-[11px] sm:text-xs font-bold rounded-xl border transition flex items-center gap-1.5 truncate max-w-[140px] sm:max-w-[220px] ${
+                mode === "INTERNAL"
+                  ? "bg-[#0F4C5C] text-white border-[#D4AF37] shadow-sm"
+                  : loggedOrtu
+                  ? "bg-slate-100 text-slate-400 border-slate-200"
+                  : "bg-amber-50 text-[#0F4C5C] border-[#D4AF37]/80 hover:bg-amber-100"
               }`}
+              title={loggedOrtu ? "Keluar dari Portal Wali Santri untuk membuka Login Internal" : "Login Internal"}
             >
-              {staffUser ? `Internal (${staffUser.nama.split(" ")[0]})` : "Login Internal"}
+              {loggedOrtu && mode === "UMUM" && <span className="text-[10px]">🔒</span>}
+              <span className="truncate">
+                {staffUser ? `Internal (${staffUser.nama.split(" ")[0]})` : "Login Internal"}
+              </span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* PORTAL UMUM */}
+      {/* ==================== PORTAL UMUM ==================== */}
       {mode === "UMUM" && (
-        <main className="max-w-7xl w-full mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-5 flex-1">
-          {/* BANNER PROMOSI */}
-          <div className={`striping-madrasah p-4 sm:p-5 ${radius} text-white shadow-md flex flex-col md:flex-row md:items-center justify-between gap-3.5`}>
-            <div className="space-y-1 max-w-2xl">
-              <span className="inline-block text-[10px] sm:text-[11px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-[#D4AF37] text-slate-900">
-                Program Yayasan & Kemakmuran Masjid
-              </span>
-              <h2 className="text-base sm:text-xl font-extrabold leading-snug">{sim.teksPromosiMasjid}</h2>
-              <p className="text-xs text-emerald-100">
-                Salurkan infaq & wakaf terbaik Anda untuk operasional pendidikan santri dan pembangunan Masjid Asmaul Husna.
-              </p>
-            </div>
-            <a
-              href={sim.linkSimMasjid || "#"}
-              onClick={(e) => {
-                if (!sim.linkSimMasjid || sim.linkSimMasjid === "#promosi-masjid") {
-                  e.preventDefault();
-                  setTabUmum("infaq");
-                }
-              }}
-              className="px-4 py-2.5 sm:py-3 rounded-xl bg-[#D4AF37] text-slate-950 font-extrabold text-xs shadow text-center whitespace-nowrap"
-            >
-              Infaq Program Masjid →
-            </a>
-          </div>
-
-          {/* TAB NAVIGASI PORTAL UMUM */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-            {[
-              { id: "dashboard", label: "Dashboard Harian" },
-              { id: "ortu", label: "Login Orangtua" },
-              { id: "infaq", label: "Infaq Kelas" },
-              { id: "aduan", label: "Aduan & Saran" },
-            ].map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setTabUmum(t.id as any)}
-                className={`p-3 text-xs sm:text-sm font-bold border transition text-center ${radius} ${
-                  tabUmum === t.id ? "bg-[#0F5132] text-white border-[#D4AF37] shadow" : "bg-white text-slate-800 border-slate-200 hover:border-[#0F5132]"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          {tabUmum === "dashboard" && (
-            <div className="space-y-5">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                {[
-                  { label: "Total Santri", val: (data.santri || []).length, color: "text-[#0F5132]" },
-                  { label: "Kelas A", val: (data.santri || []).filter((s: any) => s.kelas === "A").length, color: "text-[#0F4C5C]" },
-                  { label: "Kelas B", val: (data.santri || []).filter((s: any) => s.kelas === "B").length, color: "text-amber-700" },
-                  { label: "Kelas C", val: (data.santri || []).filter((s: any) => s.kelas === "C").length, color: "text-emerald-700" },
-                ].map((stat, i) => (
-                  <div key={i} className={`bg-white p-3.5 sm:p-4 ${radius} border border-slate-200 shadow-sm`}>
-                    <p className="text-[11px] sm:text-xs font-semibold text-slate-500">{stat.label}</p>
-                    <p className={`text-xl sm:text-2xl font-extrabold mt-0.5 ${stat.color}`}>{stat.val}</p>
+        <main className="max-w-7xl w-full mx-auto px-3 sm:px-5 py-4 sm:py-6 space-y-5 flex-1">
+          {/* JIKA WALI SANTRI SUDAH LOGIN -> HANYA 5 SUB-MENU KHUSUS ORTU (#9) */}
+          {loggedOrtu && santriOrtu ? (
+            <div className="space-y-4">
+              {/* Kartu Identitas Ananda */}
+              <div className={`bg-gradient-to-r from-[#0F5132] to-[#0F4C5C] text-white p-4 sm:p-5 ${radius} shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-white/15 border border-[#D4AF37]/60 flex items-center justify-center text-lg font-extrabold shrink-0">
+                    {santriOrtu.kelas}
                   </div>
+                  <div>
+                    <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-widest text-[#E6C768]">
+                      Portal Wali Santri • Kelas {santriOrtu.kelas} ({santriOrtu.subKelas || "Reguler"})
+                    </p>
+                    <h2 className="text-lg sm:text-xl font-extrabold">{santriOrtu.nama}</h2>
+                    <p className="text-xs text-emerald-100">
+                      Wali: {santriOrtu.namaOrtu}
+                      {santriOrtu.kelas === "B" && ` • Total Poin: ${santriOrtu.totalPoin || 0} pts`}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogoutOrtu}
+                  className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-rose-600/80 border border-white/25 text-white text-xs font-bold transition self-start sm:self-center"
+                >
+                  Keluar
+                </button>
+              </div>
+
+              {/* 5 Sub-Menu Eksklusif Wali Santri */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                {[
+                  { id: "belajar", label: "Proses Belajar" },
+                  { id: "capaian", label: "Capaian" },
+                  { id: "kehadiran", label: "Kehadiran" },
+                  { id: "infaq", label: "Infaq" },
+                  { id: "saran", label: "Saran & Kritik" },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setTabOrtu(m.id as any)}
+                    className={`px-3.5 py-3 text-xs sm:text-sm font-bold border rounded-2xl transition text-center ${
+                      tabOrtu === m.id
+                        ? "bg-[#0F5132] text-white border-[#D4AF37] shadow-sm"
+                        : "bg-white text-slate-700 border-slate-200 hover:border-[#0F5132]"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
                 ))}
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 space-y-2`}>
-                  <span className="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                    {data.kbm?.statusKbm}
-                  </span>
-                  <h3 className="text-sm sm:text-base font-bold text-[#0F4C5C]">Info KBM ({data.kbm?.jamBelajar})</h3>
-                  <p className="text-xs sm:text-sm text-slate-600">{data.kbm?.catatanHariIni}</p>
-                </div>
-
-                <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 space-y-2`}>
-                  <h3 className="text-sm sm:text-base font-bold text-[#0F5132]">Papan Pengumuman Resmi</h3>
-                  {(data.pengumuman || []).slice(0, 3).map((p: any) => (
-                    <div key={p.id} className="p-2.5 rounded-xl bg-slate-50 border text-xs space-y-1">
-                      <div className="flex justify-between font-bold text-[#0F4C5C] gap-2">
-                        <span className="truncate">{p.judul}</span>
-                        <span className="shrink-0">{p.tanggal}</span>
+              {/* SUB-MENU 1: PROSES BELAJAR ANANDA */}
+              {tabOrtu === "belajar" && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 shadow-sm space-y-3`}>
+                      <h3 className="text-sm sm:text-base font-extrabold text-[#0F4C5C]">Jadwal Belajar Ananda (Kelas {santriOrtu.kelas})</h3>
+                      <div className="space-y-2">
+                        {jadwalOrtu.map((j) => (
+                          <div key={j.hari} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                            <span className="font-bold text-slate-700">{j.hari}</span>
+                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#0F5132] font-bold border border-emerald-200">
+                              {j.materi}
+                            </span>
+                          </div>
+                        ))}
                       </div>
-                      <p className="text-slate-700">{p.isiPesan}</p>
                     </div>
-                  ))}
-                </div>
-              </div>
 
-              <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 space-y-3`}>
-                <h3 className="text-sm sm:text-base font-bold text-[#0F4C5C]">Laporan Kehadiran & Capaian Harian</h3>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left border whitespace-nowrap">
-                    <thead className="bg-slate-100">
-                      <tr>
-                        <th className="p-2.5 border">Tanggal</th>
-                        <th className="p-2.5 border">Nama Santri</th>
-                        <th className="p-2.5 border">Kelas</th>
-                        <th className="p-2.5 border">Hadir</th>
-                        <th className="p-2.5 border">Capaian</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(data.presensi || []).slice(0, 20).map((pr: any) => {
-                        const s = (data.santri || []).find((x: any) => x.id === pr.santriId);
-                        const detailCapaian = formatCapaianText(pr);
-                        return (
-                          <tr key={pr.id}>
-                            <td className="p-2.5 border">{pr.tanggal}</td>
-                            <td className="p-2.5 border font-bold">{s?.nama || "-"}</td>
-                            <td className="p-2.5 border">Kelas {pr.kelas}</td>
-                            <td className="p-2.5 border font-bold text-emerald-700">{pr.statusHadir}</td>
-                            <td className="p-2.5 border">{detailCapaian}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                    <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 shadow-sm space-y-3`}>
+                      <h3 className="text-sm sm:text-base font-extrabold text-[#0F4C5C]">Ringkasan Belajar Terbaru</h3>
+                      <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-xs space-y-1">
+                        <p className="font-bold text-[#0F5132]">Status KBM: {data.kbm?.statusKbm}</p>
+                        <p className="text-slate-600">{data.kbm?.jamBelajar} — {data.kbm?.catatanHariIni}</p>
+                      </div>
+                      {capaianOrtu.length > 0 ? (
+                        <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                          <p className="font-bold text-[#0F4C5C]">Catatan Terakhir ({capaianOrtu[0].tanggal})</p>
+                          <p className="text-slate-800 font-semibold">{formatCapaianText(capaianOrtu[0])}</p>
+                          {capaianOrtu[0].catatanGuru && (
+                            <p className="text-slate-600 italic">&ldquo;{capaianOrtu[0].catatanGuru}&rdquo;</p>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-500">Belum ada catatan belajar yang tercatat.</p>
+                      )}
+                      {santriOrtu.kelas === "B" && (
+                        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs flex items-center justify-between">
+                          <span className="font-bold text-amber-900">Total Point Akhlak &amp; Disiplin</span>
+                          <span className="text-base font-extrabold text-[#0F5132]">{santriOrtu.totalPoin || 0} pts</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {dokKelasOrtu.length > 0 && (
+                    <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 shadow-sm space-y-3`}>
+                      <h3 className="text-sm sm:text-base font-extrabold text-[#0F4C5C]">Dokumentasi &amp; Kegiatan Kelas {santriOrtu.kelas}</h3>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {dokKelasOrtu.slice(0, 6).map((d: any) => (
+                          <div key={d.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                            {d.fotoUrl && (
+                              <img src={normalizeDriveImageUrl(d.fotoUrl)} alt={d.judul} className="w-full h-36 object-cover rounded-xl" />
+                            )}
+                            <p className="text-[10px] font-bold text-slate-400">{d.tanggal}</p>
+                            <p className="text-xs sm:text-sm font-extrabold text-[#0F4C5C]">{d.judul}</p>
+                            {d.deskripsi && <p className="text-xs text-slate-600">{d.deskripsi}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
+              )}
+
+              {/* SUB-MENU 2: CAPAIAN */}
+              {tabOrtu === "capaian" && (
+                <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 shadow-sm space-y-3.5`}>
+                  <h3 className="text-base font-extrabold text-[#0F4C5C]">Riwayat Capaian Iqra / Al-Qur&apos;an / Doa Ananda</h3>
+                  {capaianOrtu.filter((c: any) => c.statusHadir === "Masuk").length === 0 ? (
+                    <p className="text-xs text-slate-500 py-6 text-center">Belum ada riwayat capaian tercatat.</p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {capaianOrtu
+                        .filter((c: any) => c.statusHadir === "Masuk")
+                        .map((c: any) => (
+                          <div key={c.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] font-bold text-slate-500">{c.tanggal}</span>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-[#0F5132] border border-emerald-200">
+                                  {c.jenisCapaian || "Capaian"}
+                                </span>
+                              </div>
+                              <p className="text-sm font-extrabold text-slate-900">{formatCapaianText(c)}</p>
+                              {c.catatanGuru && <p className="text-xs text-slate-600 italic">&ldquo;{c.catatanGuru}&rdquo;</p>}
+                            </div>
+                            {santriOrtu.kelas === "B" && (
+                              <span className="px-3 py-1 rounded-full bg-[#0F5132] text-[#E6C768] text-xs font-extrabold self-start sm:self-center shrink-0">
+                                {c.poinHarian > 0 ? `+${c.poinHarian}` : (c.poinHarian || 0)} pts
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* SUB-MENU 3: KEHADIRAN */}
+              {tabOrtu === "kehadiran" && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {[
+                      { label: "Masuk", val: hadirOrtu, cls: "bg-emerald-50 border-emerald-200 text-emerald-800" },
+                      { label: "Izin", val: izinOrtu, cls: "bg-amber-50 border-amber-200 text-amber-800" },
+                      { label: "Sakit", val: sakitOrtu, cls: "bg-sky-50 border-sky-200 text-sky-800" },
+                      { label: "Alpa", val: alpaOrtu, cls: "bg-rose-50 border-rose-200 text-rose-800" },
+                    ].map((st) => (
+                      <div key={st.label} className={`p-4 rounded-2xl border shadow-sm ${st.cls}`}>
+                        <p className="text-xs font-bold opacity-80">{st.label}</p>
+                        <p className="text-2xl font-extrabold mt-0.5">{st.val}x</p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 shadow-sm space-y-2.5`}>
+                    <h3 className="text-sm sm:text-base font-extrabold text-[#0F4C5C]">Riwayat Presensi Harian</h3>
+                    {capaianOrtu.length === 0 ? (
+                      <p className="text-xs text-slate-500 py-4 text-center">Belum ada catatan kehadiran.</p>
+                    ) : (
+                      capaianOrtu.map((c: any) => (
+                        <div key={c.id} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+                          <span className="font-bold text-slate-800">{c.tanggal}</span>
+                          <span className={`px-3 py-1 rounded-full font-extrabold ${
+                            c.statusHadir === "Masuk" ? "bg-emerald-100 text-emerald-800"
+                            : c.statusHadir === "Izin" ? "bg-amber-100 text-amber-800"
+                            : c.statusHadir === "Sakit" ? "bg-sky-100 text-sky-800"
+                            : "bg-rose-100 text-rose-800"
+                          }`}>
+                            {c.statusHadir}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-MENU 4: INFAQ (Syahriah + QRIS Kelas + QRIS Masjid + PHBI) */}
+              {tabOrtu === "infaq" && (
+                <div className="space-y-4">
+                  <div className={`p-4 sm:p-5 ${radius} border shadow-sm ${
+                    santriOrtu.statusInfaqBulanIni === "LUNAS"
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-950"
+                      : "bg-amber-50 border-amber-300 text-amber-950"
+                  }`}>
+                    <p className="text-xs font-extrabold uppercase tracking-wider mb-1">Status Infaq Syahriah Bulan Ini</p>
+                    <p className="text-sm sm:text-base font-extrabold">
+                      {santriOrtu.statusInfaqBulanIni === "LUNAS"
+                        ? "Alhamdulillah, infaq bulan ini sudah tercatat LUNAS."
+                        : "Pengingat Lembut: Infaq bulan ini belum tercatat. Bapak/Ibu dapat menyalurkan melalui rekening/QRIS di bawah."}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Infaq Kelas Ananda */}
+                    {(() => {
+                      const wali = getWaliKelasByKelas(santriOrtu.kelas);
+                      return (
+                        <div className={`bg-white p-5 ${radius} border border-slate-200 shadow-sm space-y-3`}>
+                          <span className="inline-block text-[11px] font-bold px-3 py-1 rounded-full bg-[#0F5132] text-white">
+                            Infaq Kelas {santriOrtu.kelas}
+                          </span>
+                          <p className="text-sm font-extrabold text-[#0F4C5C]">Wali: {wali?.nama || `Wali Kelas ${santriOrtu.kelas}`}</p>
+                          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                            <p>Bank: <b>{wali?.namaBank || "Belum diatur"}</b></p>
+                            <p>No. Rekening: <b className="font-mono text-sm text-[#0F5132]">{wali?.noRekening || "—"}</b></p>
+                            <p>Atas Nama: <b>{wali?.atasNama || "—"}</b></p>
+                            <p>Nominal Bulanan: <b>{formatRupiah(wali?.nominalInfaq || 50000)}</b></p>
+                          </div>
+                          {wali?.qrisUrl && (
+                            <img src={normalizeDriveImageUrl(wali.qrisUrl)} alt="QRIS Kelas" className="w-44 h-44 object-contain mx-auto border rounded-2xl p-2 bg-white" />
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* Infaq Masjid Asmaul Husna */}
+                    <div className={`bg-white p-5 ${radius} border border-slate-200 shadow-sm space-y-3`}>
+                      <span className="inline-block text-[11px] font-bold px-3 py-1 rounded-full bg-[#D4AF37] text-slate-950">
+                        Infaq Kemakmuran Masjid
+                      </span>
+                      <p className="text-sm font-extrabold text-[#0F4C5C]">{sim.namaMasjid || "Masjid Asmaul Husna"}</p>
+                      <div className="p-3.5 rounded-2xl bg-emerald-50/60 border border-emerald-200 text-xs space-y-1">
+                        <p>Bank: <b>{sim.bankMasjid || "Belum diatur"}</b></p>
+                        <p>No. Rekening: <b className="font-mono text-sm text-[#0F5132]">{sim.noRekMasjid || "—"}</b></p>
+                        <p>Atas Nama: <b>{sim.atasNamaMasjid || "DKM Masjid Asmaul Husna"}</b></p>
+                      </div>
+                      {sim.qrisMasjidUrl && (
+                        <img src={normalizeDriveImageUrl(sim.qrisMasjidUrl)} alt="QRIS Masjid" className="w-44 h-44 object-contain mx-auto border rounded-2xl p-2 bg-white" />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Acara & Infaq PHBI Aktif */}
+                  {activePhbi.length > 0 && (
+                    <div className={`bg-white p-5 ${radius} border border-slate-200 shadow-sm space-y-3`}>
+                      <h3 className="text-sm sm:text-base font-extrabold text-[#0F4C5C]">Program &amp; Infaq Acara PHBI</h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {activePhbi.map((p: any) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setSelectedPhbiModal(p)}
+                            className="text-left rounded-2xl border border-slate-200 overflow-hidden bg-slate-50 hover:border-[#0F5132] transition shadow-sm"
+                          >
+                            <img src={normalizeDriveImageUrl(p.posterUrl || "") || "/posters/phbi-maulid-nabi.png"} alt={p.judul} className="w-full aspect-[2.3/1] object-cover" />
+                            <div className="p-3 space-y-1">
+                              <p className="text-xs font-extrabold text-[#0F4C5C] truncate">{p.judul}</p>
+                              <p className="text-[11px] text-slate-600">Infaq saran: <b>{formatRupiah(p.nominalSaran)}</b></p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* SUB-MENU 5: SARAN & KRITIK */}
+              {tabOrtu === "saran" && (
+                <form
+                  onSubmit={(e) => handleKirimAduan(e, `Wali ${santriOrtu.nama}`)}
+                  className={`bg-white p-5 sm:p-6 ${radius} border border-slate-200 shadow-sm max-w-2xl mx-auto space-y-3.5`}
+                >
+                  <h3 className="text-base sm:text-lg font-extrabold text-[#0F5132]">Saran, Kritik &amp; Aduan Wali Santri</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input type="text" placeholder={`Kosongkan untuk: Wali ${santriOrtu.nama}`} value={aduanNama} onChange={(e) => setAduanNama(e.target.value)} className="app-input px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm" />
+                    <select value={aduanKategori} onChange={(e) => setAduanKategori(e.target.value)} className="app-select px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-semibold">
+                      <option value="Saran">Saran</option>
+                      <option value="Kritik">Kritik</option>
+                      <option value="Aduan">Aduan</option>
+                    </select>
+                  </div>
+                  <textarea required rows={4} placeholder="Tuliskan saran, kritik, atau masukan membangun..." value={aduanPesan} onChange={(e) => setAduanPesan(e.target.value)} className="app-input w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm" />
+                  <button type="submit" className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-[#0F5132] text-white font-bold text-sm shadow">
+                    Kirim Saran &amp; Kritik
+                  </button>
+                </form>
+              )}
             </div>
-          )}
+          ) : (
+            /* TAMPILAN PORTAL UMUM PUBLIK (SEBELUM LOGIN ORTU) */
+            <>
+              {/* 3-Slide Editorial Poster Carousel (#11) */}
+              <PosterCarousel
+                phbiList={data.phbi || []}
+                onSelectPhbi={(item) => setSelectedPhbiModal(item)}
+              />
 
-          {tabUmum === "ortu" && (
-            <div className={`bg-white p-4 sm:p-6 ${radius} border border-slate-200 max-w-xl mx-auto space-y-4`}>
-              {!loggedOrtu ? (
-                <>
-                  <h2 className="text-base sm:text-lg font-bold text-[#0F5132]">Portal Wali Santri</h2>
+              {/* 3 Tombol Aksi Utama untuk Orangtua & Pendaftar Baru (#8, #10, #11) */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setTabUmum("ortu")}
+                  className="text-left p-4 rounded-2xl bg-white border border-slate-200 shadow-sm hover:border-[#0F5132] hover:shadow-md transition flex items-center justify-between gap-3"
+                >
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#0F5132]">Sudah Punya Akun</p>
+                    <p className="text-sm sm:text-base font-extrabold text-slate-900 mt-0.5">Masuk Wali Santri</p>
+                    <p className="text-[11px] text-slate-500">Pantau belajar, capaian &amp; infaq</p>
+                  </div>
+                  <span className="w-10 h-10 rounded-2xl bg-[#0F5132] text-white flex items-center justify-center font-bold shrink-0">→</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowAktivasiModal(true)}
+                  className="text-left p-4 rounded-2xl bg-white border border-slate-200 shadow-sm hover:border-[#0F4C5C] hover:shadow-md transition flex items-center justify-between gap-3"
+                >
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">Daftarkan WhatsApp</p>
+                    <p className="text-sm sm:text-base font-extrabold text-slate-900 mt-0.5">Aktivasi SIM</p>
+                    <p className="text-[11px] text-slate-500">Dapatkan ID &amp; password utama</p>
+                  </div>
+                  <span className="w-10 h-10 rounded-2xl bg-[#0F4C5C] text-white flex items-center justify-center font-bold shrink-0">WA</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowDaftarModal(true)}
+                  className="text-left p-4 rounded-2xl bg-gradient-to-br from-[#FAF6EC] to-[#F1E8D4] border border-[#D4AF37]/60 shadow-sm hover:shadow-md transition flex items-center justify-between gap-3"
+                >
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#8C6D1A]">Santri Baru</p>
+                    <p className="text-sm sm:text-base font-extrabold text-[#0F5132] mt-0.5">Daftar Madrasah</p>
+                    <p className="text-[11px] text-slate-600">Formulir &amp; surat persetujuan cetak</p>
+                  </div>
+                  <span className="w-10 h-10 rounded-2xl bg-[#D4AF37] text-slate-950 flex items-center justify-center font-extrabold shrink-0">+</span>
+                </button>
+              </div>
+
+              {/* Tab Navigasi Portal Umum */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                {[
+                  { id: "dashboard", label: "Dashboard" },
+                  { id: "ortu", label: "Masuk Ortu" },
+                  { id: "infaq", label: "Infaq & PHBI" },
+                  { id: "sop", label: "SOP & Peraturan" },
+                  { id: "aduan", label: "Aduan & Saran" },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTabUmum(t.id as any)}
+                    className={`p-3 text-xs sm:text-sm font-bold border rounded-2xl transition text-center ${
+                      tabUmum === t.id
+                        ? "bg-[#0F5132] text-white border-[#D4AF37] shadow-sm"
+                        : "bg-white text-slate-700 border-slate-200 hover:border-[#0F5132]"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* TAB: DASHBOARD */}
+              {tabUmum === "dashboard" && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    {[
+                      { label: "Total Santri", val: (data.santri || []).length, color: "text-[#0F5132]" },
+                      { label: "Kelas A", val: (data.santri || []).filter((s: any) => s.kelas === "A").length, color: "text-[#0F4C5C]" },
+                      { label: "Kelas B", val: (data.santri || []).filter((s: any) => s.kelas === "B").length, color: "text-amber-700" },
+                      { label: "Kelas C", val: (data.santri || []).filter((s: any) => s.kelas === "C").length, color: "text-emerald-700" },
+                    ].map((stat, i) => (
+                      <div key={i} className={`bg-white p-4 ${radius} border border-slate-200 shadow-sm`}>
+                        <p className="text-[11px] sm:text-xs font-semibold text-slate-500">{stat.label}</p>
+                        <p className={`text-2xl font-extrabold mt-0.5 ${stat.color}`}>{stat.val}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 shadow-sm space-y-2`}>
+                      <span className="inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                        {data.kbm?.statusKbm}
+                      </span>
+                      <h3 className="text-sm sm:text-base font-extrabold text-[#0F4C5C]">Info KBM ({data.kbm?.jamBelajar})</h3>
+                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{data.kbm?.catatanHariIni}</p>
+                    </div>
+
+                    <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 shadow-sm space-y-2.5`}>
+                      <h3 className="text-sm sm:text-base font-extrabold text-[#0F5132]">Papan Pengumuman Resmi</h3>
+                      {(data.pengumuman || []).filter((p: any) => p.sumber !== "ALERT_INFAQ" && p.sumber !== "PENDAFTARAN_BARU").slice(0, 3).map((p: any) => (
+                        <div key={p.id} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                          <div className="flex justify-between font-bold text-[#0F4C5C] gap-2">
+                            <span className="truncate">{p.judul}</span>
+                            <span className="shrink-0 text-slate-400">{p.tanggal}</span>
+                          </div>
+                          <p className="text-slate-600 leading-snug">{p.isiPesan}</p>
+                        </div>
+                      ))}
+                      {(data.pengumuman || []).filter((p: any) => p.sumber !== "ALERT_INFAQ" && p.sumber !== "PENDAFTARAN_BARU").length === 0 && (
+                        <p className="text-xs text-slate-500">Belum ada pengumuman terbaru.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Laporan Kehadiran & Capaian Harian — Box Rounded (bukan tabel Excel) */}
+                  <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 shadow-sm space-y-3`}>
+                    <h3 className="text-sm sm:text-base font-extrabold text-[#0F4C5C]">Aktivitas &amp; Presensi Harian Terbaru</h3>
+                    {(data.presensi || []).length === 0 ? (
+                      <p className="text-xs text-slate-500 py-4 text-center">Belum ada catatan presensi harian.</p>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                        {(data.presensi || []).slice(0, 12).map((pr: any) => {
+                          const s = (data.santri || []).find((x: any) => x.id === pr.santriId);
+                          return (
+                            <div key={pr.id} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[#0F4C5C]">
+                                  Kls {pr.kelas} • {pr.tanggal}
+                                </span>
+                                <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                                  pr.statusHadir === "Masuk" ? "bg-emerald-100 text-emerald-800"
+                                  : pr.statusHadir === "Izin" ? "bg-amber-100 text-amber-800"
+                                  : pr.statusHadir === "Sakit" ? "bg-sky-100 text-sky-800"
+                                  : "bg-rose-100 text-rose-800"
+                                }`}>
+                                  {pr.statusHadir}
+                                </span>
+                              </div>
+                              <p className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">{s?.nama || "Santri"}</p>
+                              <p className="text-[11px] text-slate-600 truncate">{formatCapaianText(pr)}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB: LOGIN ORANGTUA (Enter didukung!) */}
+              {tabUmum === "ortu" && (
+                <form
+                  onSubmit={handleLoginOrtu}
+                  className={`bg-white p-5 sm:p-6 ${radius} border border-slate-200 shadow-sm max-w-md mx-auto space-y-4`}
+                >
+                  <div className="text-center space-y-1">
+                    <LogoMadrasah logoUrl={sim.logoUrl} size={56} className="mx-auto" />
+                    <h2 className="text-lg font-extrabold text-[#0F5132]">Masuk Portal Wali Santri</h2>
+                    <p className="text-xs text-slate-500">Pantau proses belajar, capaian, kehadiran &amp; infaq ananda.</p>
+                  </div>
                   <div className="grid grid-cols-3 gap-2">
                     {(["A", "B", "C"] as const).map((k) => (
                       <button
                         key={k}
+                        type="button"
                         onClick={() => setOrtuKelas(k)}
-                        className={`py-2.5 rounded-xl text-xs font-bold border ${
-                          ortuKelas === k ? "bg-[#0F4C5C] text-white border-[#D4AF37]" : "bg-slate-50 text-slate-700"
+                        className={`py-2.5 rounded-xl text-xs font-bold border transition ${
+                          ortuKelas === k ? "bg-[#0F4C5C] text-white border-[#D4AF37] shadow-sm" : "bg-slate-50 text-slate-700 border-slate-200"
                         }`}
                       >
                         Kelas {k}
                       </button>
                     ))}
                   </div>
-                  <input type="text" placeholder="Username Orangtua" value={ortuUser} onChange={(e) => setOrtuUser(e.target.value)} className="w-full p-3 border rounded-xl text-sm" />
-                  <input type="password" placeholder="Password Orangtua" value={ortuPass} onChange={(e) => setOrtuPass(e.target.value)} className="w-full p-3 border rounded-xl text-sm" />
+                  <input required type="text" placeholder="Username Orangtua" value={ortuUser} onChange={(e) => setOrtuUser(e.target.value)} className="app-input w-full px-4 py-3 border border-slate-200 rounded-xl text-sm" />
+                  <input required type="password" placeholder="Password Orangtua" value={ortuPass} onChange={(e) => setOrtuPass(e.target.value)} className="app-input w-full px-4 py-3 border border-slate-200 rounded-xl text-sm" />
                   <button
-                    onClick={async () => {
-                      const res = await fetch("/api/sim", {
-                        method: "POST", headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ action: "LOGIN_ORTU", payload: { kelas: ortuKelas, username: ortuUser, password: ortuPass } }),
-                      });
-                      const json = await res.json();
-                      if (json.ok) setLoggedOrtu(json.ortu);
-                      else alert(json.error);
-                    }}
-                    className="w-full py-3 rounded-xl bg-[#0F5132] text-white font-bold text-sm"
+                    type="submit"
+                    disabled={loggingInOrtu}
+                    className="w-full py-3 rounded-2xl bg-[#0F5132] text-white font-bold text-sm shadow hover:bg-[#0c4228] transition"
                   >
-                    Masuk Portal Wali Santri
+                    {loggingInOrtu ? "Memeriksa..." : "Masuk Portal Wali Santri"}
                   </button>
-                </>
-              ) : (
-                <div className="space-y-4">
-                  <div className="flex justify-between items-center border-b pb-3 gap-2">
-                    <div>
-                      <h3 className="text-base sm:text-lg font-bold text-[#0F5132]">{santriOrtu?.nama}</h3>
-                      <p className="text-xs text-slate-500">Kelas {santriOrtu?.kelas} ({santriOrtu?.subKelas}){santriOrtu?.kelas === "B" ? ` • Total Poin: ${santriOrtu?.totalPoin || 0} pts` : ""}</p>
-                    </div>
-                    <button onClick={() => setLoggedOrtu(null)} className="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-200">Keluar</button>
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                    <button type="button" onClick={() => setShowAktivasiModal(true)} className="font-bold text-[#0F4C5C] hover:underline">
+                      Aktivasi SIM (Daftar WA)
+                    </button>
+                    <button type="button" onClick={() => setShowDaftarModal(true)} className="font-bold text-[#0F5132] hover:underline">
+                      Daftar Santri Baru →
+                    </button>
                   </div>
-                  <div className={`p-3.5 rounded-xl border ${santriOrtu?.statusInfaqBulanIni === "LUNAS" ? "bg-emerald-50 border-emerald-200 text-emerald-900" : "bg-amber-50 border-amber-300 text-amber-950"}`}>
-                    <p className="text-xs font-bold">
-                      {santriOrtu?.statusInfaqBulanIni === "LUNAS"
-                        ? "Jazakumullahu Khairan, Infaq Syahriah bulan ini sudah tercatat LUNAS."
-                        : "Pengingat Lembut: Infaq Syahriah bulan ini belum tercatat. Bapak/Ibu dapat menunaikannya melalui menu Infaq Kelas."}
-                    </p>
-                  </div>
-                  <div className="space-y-2">
-                    <h4 className="text-sm font-bold text-[#0F4C5C]">Riwayat Capaian Ananda:</h4>
-                    {capaianOrtu.map((c: any) => (
-                      <div key={c.id} className="p-3 rounded-xl border bg-slate-50 text-xs flex flex-col sm:flex-row sm:justify-between gap-1">
-                        <span><b>{c.tanggal}</b>{c.statusHadir === "Masuk" ? ` • ${formatCapaianText(c)}` : ""}{santriOrtu?.kelas === "B" && c.statusHadir === "Masuk" ? ` • Poin: ${c.poinHarian > 0 ? `+${c.poinHarian}` : (c.poinHarian || 0)}` : ""}</span>
-                        <span className="font-bold text-[#0F5132]">{c.statusHadir}</span>
+                </form>
+              )}
+
+              {/* TAB: INFAQ & PHBI */}
+              {tabUmum === "infaq" && (
+                <div className="space-y-5">
+                  {/* QRIS Masjid */}
+                  <div className={`bg-gradient-to-br from-[#0F5132] to-[#0F4C5C] text-white p-5 sm:p-6 ${radius} shadow-md grid grid-cols-1 md:grid-cols-12 gap-5 items-center`}>
+                    <div className="md:col-span-8 space-y-2">
+                      <span className="inline-block text-[10px] font-bold uppercase tracking-widest px-3 py-1 rounded-full bg-[#D4AF37] text-slate-950">
+                        Infaq Kemakmuran Masjid
+                      </span>
+                      <h2 className="text-xl sm:text-2xl font-extrabold">{sim.namaMasjid || "Masjid Asmaul Husna"}</h2>
+                      <p className="text-xs sm:text-sm text-emerald-100 leading-relaxed">{sim.teksPromosiMasjid}</p>
+                      <div className="pt-1 flex flex-wrap gap-2 text-xs">
+                        <span className="px-3 py-1.5 rounded-xl bg-white/10 border border-white/20">
+                          Bank: <b>{sim.bankMasjid || "Belum diatur"}</b>
+                        </span>
+                        <span className="px-3 py-1.5 rounded-xl bg-white/10 border border-white/20 font-mono">
+                          Rek: <b>{sim.noRekMasjid || "—"}</b>
+                        </span>
+                        <span className="px-3 py-1.5 rounded-xl bg-white/10 border border-white/20">
+                          a.n. <b>{sim.atasNamaMasjid || "DKM Masjid Asmaul Husna"}</b>
+                        </span>
                       </div>
-                    ))}
+                    </div>
+                    <div className="md:col-span-4 flex justify-center">
+                      {sim.qrisMasjidUrl ? (
+                        <div className="bg-white p-3 rounded-2xl shadow-lg">
+                          <img src={normalizeDriveImageUrl(sim.qrisMasjidUrl)} alt="QRIS Masjid" className="w-40 h-40 object-contain" />
+                          <p className="text-[10px] font-bold text-slate-700 text-center mt-1">Scan QRIS Masjid</p>
+                        </div>
+                      ) : (
+                        <div className="w-44 h-44 rounded-2xl border-2 border-dashed border-white/30 flex items-center justify-center text-center text-xs text-emerald-100 p-4">
+                          QRIS Masjid dapat ditambahkan di Menu 6
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Acara PHBI */}
+                  <div className="space-y-3">
+                    <h3 className="text-base font-extrabold text-[#0F4C5C]">Program &amp; Infaq Acara PHBI Masjid Asmaul Husna</h3>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      {activePhbi.map((p: any) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setSelectedPhbiModal(p)}
+                          className={`text-left bg-white ${radius} border border-slate-200 shadow-sm overflow-hidden hover:border-[#0F5132] hover:shadow-md transition flex flex-col`}
+                        >
+                          <img src={normalizeDriveImageUrl(p.posterUrl || "") || "/posters/phbi-maulid-nabi.png"} alt={p.judul} className="w-full aspect-[2.3/1] object-cover" />
+                          <div className="p-4 space-y-1.5 flex-1">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F5132]">{p.kategori} • {p.tanggal}</span>
+                            <h4 className="text-sm font-extrabold text-slate-900">{p.judul}</h4>
+                            <p className="text-xs text-slate-600 line-clamp-2">{p.deskripsi}</p>
+                            <p className="text-xs font-extrabold text-[#0F4C5C] pt-1">Lihat QRIS &amp; Detail →</p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Infaq Kelas A, B, C */}
+                  <div className="space-y-3">
+                    <h3 className="text-base font-extrabold text-[#0F4C5C]">Infaq Syahriah Kelas</h3>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      {(["A", "B", "C"] as const).map((k) => {
+                        const wali = getWaliKelasByKelas(k);
+                        return (
+                          <div key={k} className={`bg-white p-5 ${radius} border border-slate-200 shadow-sm space-y-3`}>
+                            <span className="inline-block text-xs font-bold px-3 py-1 rounded-full bg-[#0F5132] text-white">Infaq Kelas {k}</span>
+                            <h4 className="text-sm font-extrabold text-[#0F4C5C]">Wali: {wali?.nama || `Wali Kelas ${k}`}</h4>
+                            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                              <p>Bank: <b>{wali?.namaBank || "Belum diatur"}</b></p>
+                              <p>No. Rek: <b className="font-mono text-sm text-[#0F5132]">{wali?.noRekening || "—"}</b></p>
+                              <p>Atas Nama: <b>{wali?.atasNama || "—"}</b></p>
+                              <p>Nominal: <b>{formatRupiah(wali?.nominalInfaq || 50000)}</b> / bulan</p>
+                            </div>
+                            {wali?.qrisUrl && (
+                              <img src={normalizeDriveImageUrl(wali.qrisUrl)} alt={`QRIS Kelas ${k}`} className="w-40 h-40 object-contain mx-auto border rounded-2xl p-2 bg-white" />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               )}
-            </div>
-          )}
 
-          {tabUmum === "infaq" && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {(["A", "B", "C"] as const).map((k) => {
-                const wali = getWaliKelasByKelas(k);
-                return (
-                  <div key={k} className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 shadow-sm space-y-3`}>
-                    <span className="inline-block text-xs font-bold px-3 py-1 rounded-full bg-[#0F5132] text-white">Infaq Kelas {k}</span>
-                    <h3 className="text-sm sm:text-base font-bold text-[#0F4C5C]">Wali Kelas: {wali?.nama || `Wali Kelas ${k}`}</h3>
-                    <div className="p-3 rounded-xl bg-slate-50 border text-xs space-y-1">
-                      <p>Bank: <b>{wali?.namaBank || "Belum diatur"}</b></p>
-                      <p>No. Rekening: <b className="text-sm text-[#0F5132]">{wali?.noRekening || "-"}</b></p>
-                      <p>Atas Nama: <b>{wali?.atasNama || "-"}</b></p>
-                      <p>Nominal Bulanan: <b>Rp {(wali?.nominalInfaq || 50000).toLocaleString("id-ID")}</b></p>
-                    </div>
-                    {wali?.qrisUrl && (
-                      <img src={normalizeDriveImageUrl(wali.qrisUrl)} alt={`QRIS Kelas ${k}`} className="w-40 h-40 object-contain mx-auto border rounded-xl p-1" />
-                    )}
+              {/* TAB: SOP & PERATURAN */}
+              {tabUmum === "sop" && (
+                <div className="space-y-3 max-w-4xl mx-auto">
+                  <div className={`bg-white p-5 ${radius} border border-slate-200 shadow-sm`}>
+                    <h2 className="text-lg font-extrabold text-[#0F4C5C]">SOP &amp; Peraturan Madrasah Asmaul Husna</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">Panduan resmi yang berlaku bagi santri dan orangtua/wali.</p>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                  {publishedSop.length === 0 ? (
+                    <div className={`bg-white p-8 ${radius} border border-slate-200 text-center text-xs text-slate-500`}>
+                      Belum ada dokumen SOP yang dipublish.
+                    </div>
+                  ) : (
+                    publishedSop.map((sop: any, i: number) => {
+                      const isOpen = openSopId === sop.id || (openSopId === null && i === 0);
+                      return (
+                        <div key={sop.id} className={`bg-white ${radius} border border-slate-200 shadow-sm overflow-hidden`}>
+                          <button
+                            type="button"
+                            onClick={() => setOpenSopId(isOpen ? -1 : sop.id)}
+                            className="w-full px-5 py-4 text-left flex items-center justify-between gap-3 hover:bg-slate-50 transition"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="w-8 h-8 rounded-xl bg-emerald-50 text-[#0F5132] font-extrabold text-xs flex items-center justify-center shrink-0">
+                                {i + 1}
+                              </span>
+                              <div className="min-w-0">
+                                <h3 className="text-sm font-extrabold text-[#0F4C5C] truncate">{sop.judul}</h3>
+                                <p className="text-[10px] font-bold text-slate-400 uppercase">{sop.kategori}</p>
+                              </div>
+                            </div>
+                            <span className="text-slate-400 font-bold text-sm">{isOpen ? "▲" : "▼"}</span>
+                          </button>
+                          {isOpen && (
+                            <div className="px-5 pb-5 pt-2 border-t border-slate-100 text-xs sm:text-sm text-slate-600 whitespace-pre-line leading-relaxed">
+                              {sop.isi}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
 
-          {tabUmum === "aduan" && (
-            <div className={`bg-white p-4 sm:p-6 ${radius} border border-slate-200 max-w-2xl mx-auto space-y-4`}>
-              <h2 className="text-base sm:text-lg font-bold text-[#0F5132]">Kotak Aduan, Kritik & Saran</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input type="text" placeholder="Nama (Kosongkan jika Anonim)" value={aduanNama} onChange={(e) => setAduanNama(e.target.value)} className="p-3 border rounded-xl text-sm" />
-                <select value={aduanKategori} onChange={(e) => setAduanKategori(e.target.value)} className="p-3 border rounded-xl text-sm">
-                  <option value="Saran">Saran</option>
-                  <option value="Kritik">Kritik</option>
-                  <option value="Aduan">Aduan</option>
-                </select>
-              </div>
-              <textarea rows={4} placeholder="Tuliskan aduan, kritik, atau saran membangun..." value={aduanPesan} onChange={(e) => setAduanPesan(e.target.value)} className="w-full p-3 border rounded-xl text-sm" />
-              <button
-                onClick={async () => {
-                  if (!aduanPesan.trim()) return;
-                  await fetch("/api/sim", {
-                    method: "POST", headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ action: "KIRIM_ADUAN", payload: { namaPengirim: aduanNama, kategori: aduanKategori, pesan: aduanPesan } }),
-                  });
-                  setAduanNama(""); setAduanPesan(""); loadData();
-                  alert("Terima kasih! Masukan Anda telah masuk ke Menu 8 Pengurus Madrasah.");
-                }}
-                className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#0F5132] text-white font-bold text-sm"
-              >
-                Kirim Aduan / Saran
-              </button>
-            </div>
+              {/* TAB: ADUAN & SARAN */}
+              {tabUmum === "aduan" && (
+                <form
+                  onSubmit={(e) => handleKirimAduan(e)}
+                  className={`bg-white p-5 sm:p-6 ${radius} border border-slate-200 shadow-sm max-w-2xl mx-auto space-y-4`}
+                >
+                  <h2 className="text-lg font-extrabold text-[#0F5132]">Kotak Aduan, Kritik &amp; Saran</h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input type="text" placeholder="Nama (Kosongkan jika Anonim)" value={aduanNama} onChange={(e) => setAduanNama(e.target.value)} className="app-input px-3.5 py-3 border border-slate-200 rounded-xl text-sm" />
+                    <select value={aduanKategori} onChange={(e) => setAduanKategori(e.target.value)} className="app-select px-3.5 py-3 border border-slate-200 rounded-xl text-sm font-semibold">
+                      <option value="Saran">Saran</option>
+                      <option value="Kritik">Kritik</option>
+                      <option value="Aduan">Aduan</option>
+                    </select>
+                  </div>
+                  <textarea required rows={4} placeholder="Tuliskan aduan, kritik, atau saran membangun..." value={aduanPesan} onChange={(e) => setAduanPesan(e.target.value)} className="app-input w-full px-3.5 py-3 border border-slate-200 rounded-xl text-sm" />
+                  <button type="submit" className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-[#0F5132] text-white font-bold text-sm shadow">
+                    Kirim Aduan / Saran
+                  </button>
+                </form>
+              )}
+            </>
           )}
         </main>
       )}
 
-      {/* PANEL INTERNAL */}
+      {/* ==================== PANEL INTERNAL ==================== */}
       {mode === "INTERNAL" && (
-        <main className="max-w-7xl w-full mx-auto px-3 sm:px-4 py-4 sm:py-6 flex-1">
+        <main className="max-w-7xl w-full mx-auto px-3 sm:px-5 py-4 sm:py-6 flex-1">
           {!staffUser ? (
-            <div className={`bg-white p-5 sm:p-6 ${radius} border border-slate-200 max-w-md mx-auto space-y-4 shadow-sm`}>
-              <h2 className="text-lg sm:text-xl font-bold text-[#0F4C5C] text-center">Login Internal Guru & Pengurus</h2>
-              <input type="text" placeholder="Username" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} className="w-full p-3 border rounded-xl text-sm" />
-              <input type="password" placeholder="Password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} className="w-full p-3 border rounded-xl text-sm" />
+            <form
+              onSubmit={handleLoginStaff}
+              className={`bg-white p-6 ${radius} border border-slate-200 max-w-md mx-auto space-y-4 shadow-md mt-4`}
+            >
+              <div className="text-center space-y-1.5">
+                <LogoMadrasah logoUrl={sim.logoUrl} size={64} className="mx-auto" />
+                <h2 className="text-lg sm:text-xl font-extrabold text-[#0F4C5C]">Login Internal Guru &amp; Pengurus</h2>
+                <p className="text-xs text-slate-500">Tekan Enter atau klik tombol di bawah untuk masuk.</p>
+              </div>
+              <input required type="text" placeholder="Username" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} className="app-input w-full px-4 py-3 border border-slate-200 rounded-xl text-sm" />
+              <input required type="password" placeholder="Password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} className="app-input w-full px-4 py-3 border border-slate-200 rounded-xl text-sm" />
               <button
-                onClick={async () => {
-                  const res = await fetch("/api/sim", {
-                    method: "POST", headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ action: "LOGIN_STAFF", payload: { username: loginUser, password: loginPass } }),
-                  });
-                  const json = await res.json();
-                  if (json.ok) {
-                    setStaffUser(json.user);
-                    const menus = json.user.role === "DEVELOPER" ? ["1", "2", "3", "4", "5", "6", "7", "8"] : JSON.parse(json.user.hakAksesMenu || '["1"]');
-                    setMenuInternal(menus[0] || "1");
-                  } else alert(json.error);
-                }}
-                className="w-full py-3 rounded-xl bg-[#0F5132] text-white font-bold text-sm"
+                type="submit"
+                disabled={loggingInStaff}
+                className="w-full py-3 rounded-2xl bg-[#0F5132] text-white font-bold text-sm shadow hover:bg-[#0c4228] transition"
               >
-                Masuk Panel Internal
+                {loggingInStaff ? "Memeriksa..." : "Masuk Panel Internal"}
               </button>
-            </div>
+            </form>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-              {/* SIDEBAR / MENU NAVIGASI RESPONSIF */}
-              <aside className="lg:col-span-3 space-y-3">
-                <div className={`bg-white p-3.5 sm:p-4 ${radius} border border-slate-200 flex lg:flex-col items-center lg:items-start justify-between gap-2`}>
-                  <div>
-                    <p className="text-[11px] font-bold text-[#0F5132] uppercase">{staffUser.role}</p>
-                    <p className="font-extrabold text-sm text-slate-900">{staffUser.nama}</p>
+              {/* Sidebar Responsif */}
+              <aside className="no-print lg:col-span-3 space-y-3">
+                <div className={`bg-white p-4 ${radius} border border-slate-200 shadow-sm flex lg:flex-col items-center lg:items-start justify-between gap-2`}>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-extrabold text-[#0F5132] uppercase tracking-wider">{staffUser.role}</p>
+                    <p className="font-extrabold text-sm text-slate-900 truncate">{staffUser.nama}</p>
                     {staffUser.waliKelas && <p className="text-xs text-slate-500">Wali Kelas {staffUser.waliKelas}</p>}
                   </div>
-                  <button onClick={() => setStaffUser(null)} className="px-3 py-1.5 lg:w-full text-xs font-bold rounded-lg bg-rose-50 text-rose-700 border border-rose-200">
+                  <button
+                    type="button"
+                    onClick={handleLogoutStaff}
+                    className="px-3.5 py-2 lg:w-full text-xs font-bold rounded-xl bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition shrink-0"
+                  >
                     Logout
                   </button>
                 </div>
 
-                {/* Grid 2 kolom di HP/Tablet, vertikal di PC */}
-                <nav className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-1 gap-1.5">
+                <nav className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-1 gap-1.5">
                   {DAFTAR_MENU_INTERNAL.filter((m) => allowedMenus.includes(m.id)).map((m) => (
                     <button
                       key={m.id}
+                      type="button"
                       onClick={() => setMenuInternal(m.id)}
-                      className={`w-full text-center lg:text-left px-3 py-2.5 sm:px-4 sm:py-3 text-[11px] sm:text-xs font-bold border transition ${radius} ${
-                        menuInternal === m.id ? "bg-[#0F5132] text-white border-[#D4AF37] shadow" : "bg-white text-slate-700 border-slate-200 hover:border-[#0F5132]"
+                      className={`w-full text-center lg:text-left px-3 py-2.5 sm:px-4 sm:py-2.5 text-[11px] sm:text-xs font-bold border rounded-xl transition flex items-center justify-center lg:justify-between gap-1.5 ${
+                        menuInternal === m.id
+                          ? "bg-[#0F5132] text-white border-[#D4AF37] shadow-sm"
+                          : "bg-white text-slate-700 border-slate-200 hover:border-[#0F5132]"
                       }`}
                     >
-                      {m.label}
+                      <span className="truncate">{m.label}</span>
+                      {m.id === "10" && pendingRegCount > 0 && (
+                        <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${menuInternal === "10" ? "bg-[#D4AF37] text-slate-950" : "bg-amber-500 text-white"}`}>
+                          {pendingRegCount}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </nav>
               </aside>
 
-              {/* KONTEN UTAMA */}
+              {/* Konten Utama Internal */}
               <section className="lg:col-span-9 min-w-0">
                 {menuInternal === "1" && (
-                  <div className={`bg-white p-4 sm:p-6 ${radius} border border-slate-200 space-y-4`}>
-                    <h2 className="text-lg sm:text-xl font-bold text-[#0F4C5C]">1. Ikhtisar SIM Madrasah</h2>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                      <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
-                        <p className="text-xs text-slate-600">Total Santri</p>
-                        <p className="text-2xl font-extrabold text-[#0F5132]">{(data.santri || []).length} Santri</p>
-                      </div>
-                      <div className="p-4 rounded-xl bg-sky-50 border border-sky-200">
-                        <p className="text-xs text-slate-600">Guru & Pengurus</p>
-                        <p className="text-2xl font-extrabold text-[#0F4C5C]">{(data.staff || []).length} Akun</p>
-                      </div>
-                      <div className="p-4 rounded-xl bg-amber-50 border border-amber-200">
-                        <p className="text-xs text-slate-600">Aduan / Saran</p>
-                        <p className="text-2xl font-extrabold text-amber-700">{(data.aduan || []).length} Pesan</p>
+                  <div className="space-y-4">
+                    <div className={`bg-white p-5 ${radius} border border-slate-200 shadow-sm space-y-4`}>
+                      <h2 className="text-lg sm:text-xl font-extrabold text-[#0F4C5C]">Ikhtisar SIM Madrasah</h2>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200">
+                          <p className="text-xs font-semibold text-slate-600">Total Santri</p>
+                          <p className="text-2xl font-extrabold text-[#0F5132]">{(data.santri || []).length}</p>
+                        </div>
+                        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200">
+                          <p className="text-xs font-semibold text-slate-600">Infaq Belum Lunas</p>
+                          <p className="text-2xl font-extrabold text-amber-800">{belumLunasCount}</p>
+                        </div>
+                        <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200">
+                          <p className="text-xs font-semibold text-slate-600">Pendaftar Baru</p>
+                          <p className="text-2xl font-extrabold text-[#0F4C5C]">{pendingRegCount}</p>
+                        </div>
+                        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                          <p className="text-xs font-semibold text-slate-600">Guru &amp; Pengurus</p>
+                          <p className="text-2xl font-extrabold text-slate-800">{(data.staff || []).length}</p>
+                        </div>
+                        <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200">
+                          <p className="text-xs font-semibold text-slate-600">SOP Published</p>
+                          <p className="text-2xl font-extrabold text-[#0F5132]">{publishedSop.length}</p>
+                        </div>
+                        <div className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200">
+                          <p className="text-xs font-semibold text-slate-600">Aduan &amp; Saran</p>
+                          <p className="text-2xl font-extrabold text-amber-800">{(data.aduan || []).length}</p>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -451,145 +1090,148 @@ export default function HomePage() {
                 {menuInternal === "2" && <RuangKelasWorkspace key="kelas-A" kelas="A" data={data} onRefresh={loadData} />}
                 {menuInternal === "3" && <RuangKelasWorkspace key="kelas-B" kelas="B" data={data} onRefresh={loadData} />}
                 {menuInternal === "4" && <RuangKelasWorkspace key="kelas-C" kelas="C" data={data} onRefresh={loadData} />}
-
-                {menuInternal === "5" && (
-                  <div className="space-y-4">
-                    {staffUser.role !== "ADMIN" && staffUser.role !== "DEVELOPER" ? (
-                      <div className="bg-white p-6 rounded-2xl border text-center text-sm font-bold text-rose-700">
-                        Pengaturan Bot WhatsApp hanya dapat diakses oleh Master (Admin / Developer).
-                      </div>
-                    ) : (
-                      <>
-                        <div className={`bg-white p-4 sm:p-6 ${radius} border border-slate-200 space-y-4`}>
-                          <h2 className="text-base sm:text-xl font-bold text-[#0F4C5C]">5. Pengumuman Bot Grup WA</h2>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            {[
-                              { id: "ORTU_GURU", label: "1. Grup Ortu & Guru" },
-                              { id: "GURU", label: "2. Grup Guru" },
-                              { id: "SANTRI_ROHIS", label: "3. Grup Santri/Rohis" },
-                            ].map((g) => {
-                              const checked = waTargets.includes(g.id);
-                              return (
-                                <label key={g.id} className={`px-3.5 py-2.5 rounded-xl border text-xs font-bold cursor-pointer flex items-center gap-2 ${checked ? "bg-[#0F5132] text-white border-[#0F5132]" : "bg-slate-50 text-slate-700"}`}>
-                                  <input type="checkbox" checked={checked} onChange={() => setWaTargets(checked ? waTargets.filter((x) => x !== g.id) : [...waTargets, g.id])} />
-                                  <span>{g.label}</span>
-                                </label>
-                              );
-                            })}
-                          </div>
-                          <input type="text" placeholder="Judul Pengumuman Resmi..." value={waJudul} onChange={(e) => setWaJudul(e.target.value)} className="w-full p-3 border rounded-xl text-sm" />
-                          <textarea rows={4} placeholder="Isi pengumuman resmi..." value={waIsi} onChange={(e) => setWaIsi(e.target.value)} className="w-full p-3 border rounded-xl text-sm" />
-                          <button
-                            onClick={async () => {
-                              if (!waJudul || !waIsi) return;
-                              const res = await fetch("/api/sim", {
-                                method: "POST", headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({ action: "KIRIM_PENGUMUMAN_WA", payload: { pengirim: staffUser.nama, targets: waTargets, judul: waJudul, isiPesan: waIsi } }),
-                              });
-                              const json = await res.json();
-                              setWaJudul(""); setWaIsi(""); loadData();
-                              alert(`Status: ${json.statusKirim}`);
-                            }}
-                            className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#0F5132] text-white font-bold text-sm"
-                          >
-                            Kirim ke Grup WA Pilihan
-                          </button>
-                        </div>
-
-                        <div className={`bg-white p-4 sm:p-6 ${radius} border border-slate-200 space-y-3`}>
-                          <h3 className="font-bold text-sm sm:text-base text-[#0F4C5C]">Konfigurasi Gateway Bot WA</h3>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                            <input type="text" placeholder="Token API Gateway WA" value={waCfgForm.apiToken || ""} onChange={(e) => setWaCfgForm({ ...waCfgForm, apiToken: e.target.value })} className="p-2.5 border rounded-xl" />
-                            <input type="text" placeholder="Nomor WA Admin Master (628...)" value={waCfgForm.nomorAdminWa || ""} onChange={(e) => setWaCfgForm({ ...waCfgForm, nomorAdminWa: e.target.value })} className="p-2.5 border rounded-xl" />
-                            <input type="text" placeholder="ID Grup Ortu & Guru" value={waCfgForm.idGrupOrtuGuru || ""} onChange={(e) => setWaCfgForm({ ...waCfgForm, idGrupOrtuGuru: e.target.value })} className="p-2.5 border rounded-xl" />
-                            <input type="text" placeholder="ID Grup Guru" value={waCfgForm.idGrupGuru || ""} onChange={(e) => setWaCfgForm({ ...waCfgForm, idGrupGuru: e.target.value })} className="p-2.5 border rounded-xl" />
-                            <input type="text" placeholder="ID Grup Santri / Rohis" value={waCfgForm.idGrupSantriRohis || ""} onChange={(e) => setWaCfgForm({ ...waCfgForm, idGrupSantriRohis: e.target.value })} className="p-2.5 border rounded-xl sm:col-span-2" />
-                          </div>
-                          <button
-                            onClick={async () => {
-                              await fetch("/api/sim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "SAVE_WA_CONFIG", payload: waCfgForm }) });
-                              loadData();
-                              alert("Konfigurasi Bot WA berhasil disimpan!");
-                            }}
-                            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#0F4C5C] text-white font-bold text-xs"
-                          >
-                            Simpan Pengaturan Bot WA
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {menuInternal === "6" && (
-                  <div className={`bg-white p-4 sm:p-6 ${radius} border border-slate-200 max-w-xl space-y-4`}>
-                    <div>
-                      <span className="inline-block text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                        Akun: {staffUser.nama} ({staffUser.role}{staffUser.waliKelas ? ` — Kls ${staffUser.waliKelas}` : ""})
-                      </span>
-                      <h2 className="text-base sm:text-xl font-bold text-[#0F4C5C] mt-1">6. Pengaturan Rekening & QRIS Infaq</h2>
-                    </div>
-                    <div className="space-y-3">
-                      <input type="text" placeholder="Nama Bank (BSI / BRI)" value={infaqForm.namaBank || ""} onChange={(e) => setInfaqForm({ ...infaqForm, namaBank: e.target.value })} className="w-full p-3 border rounded-xl text-sm" />
-                      <input type="text" placeholder="Nomor Rekening" value={infaqForm.noRekening || ""} onChange={(e) => setInfaqForm({ ...infaqForm, noRekening: e.target.value })} className="w-full p-3 border rounded-xl text-sm" />
-                      <input type="text" placeholder="Atas Nama Rekening" value={infaqForm.atasNama || ""} onChange={(e) => setInfaqForm({ ...infaqForm, atasNama: e.target.value })} className="w-full p-3 border rounded-xl text-sm" />
-                      <input type="number" placeholder="Nominal Infaq per Bulan (Rp)" value={infaqForm.nominalInfaq || 50000} onChange={(e) => setInfaqForm({ ...infaqForm, nominalInfaq: e.target.value })} className="w-full p-3 border rounded-xl text-sm" />
-                      <input type="text" placeholder="Link Gambar QRIS (Drive / URL)" value={infaqForm.qrisUrl || ""} onChange={(e) => setInfaqForm({ ...infaqForm, qrisUrl: e.target.value })} className="w-full p-3 border rounded-xl text-sm" />
-                    </div>
-                    <button
-                      onClick={async () => {
-                        await fetch("/api/sim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "SAVE_INFAQ_PERSONAL", payload: infaqForm }) });
-                        loadData();
-                        alert("Pengaturan Rekening & QRIS berhasil disimpan!");
-                      }}
-                      className="w-full py-3 rounded-xl bg-[#0F5132] text-white font-bold text-sm"
-                    >
-                      Simpan Pengaturan Infaq Saya
-                    </button>
-                  </div>
-                )}
-
+                {menuInternal === "5" && <BotWaWorkspace data={data} staffUser={staffUser} onRefresh={loadData} />}
+                {menuInternal === "6" && <InfaqPhbiWorkspace data={data} staffUser={staffUser} onRefresh={loadData} />}
                 {menuInternal === "7" && <MasterSimWorkspace data={data} onRefresh={loadData} />}
 
                 {menuInternal === "8" && (
-                  <div className={`bg-white p-4 sm:p-6 ${radius} border border-slate-200 space-y-4`}>
-                    <h2 className="text-base sm:text-xl font-bold text-[#0F4C5C]">8. Kotak Masuk Aduan, Kritik & Saran</h2>
-                    <div className="space-y-3">
-                      {(data.aduan || []).length === 0 ? (
-                        <p className="text-sm text-slate-500">Belum ada aduan atau saran masuk.</p>
-                      ) : (
-                        (data.aduan || []).map((a: any) => (
-                          <div key={a.id} className="p-3.5 sm:p-4 rounded-xl border bg-slate-50 space-y-2">
+                  <div className={`bg-white p-4 sm:p-6 ${radius} border border-slate-200 shadow-sm space-y-4`}>
+                    <h2 className="text-lg font-extrabold text-[#0F4C5C]">Kotak Masuk Aduan, Kritik &amp; Saran</h2>
+                    {(data.aduan || []).length === 0 ? (
+                      <p className="text-sm text-slate-500 py-6 text-center">Belum ada aduan atau saran masuk.</p>
+                    ) : (
+                      <div className="space-y-3">
+                        {(data.aduan || []).map((a: any) => (
+                          <div key={a.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                              <span className="font-bold text-[#0F5132]">[{a.kategori}] {a.namaPengirim} • {a.tanggal}</span>
+                              <span className="font-extrabold text-[#0F5132]">
+                                [{a.kategori}] {a.namaPengirim} • <span className="text-slate-400 font-semibold">{a.tanggal}</span>
+                              </span>
                               <select
                                 value={a.status}
                                 onChange={async (e) => {
                                   await fetch("/api/sim", {
-                                    method: "POST", headers: { "Content-Type": "application/json" },
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json" },
                                     body: JSON.stringify({ action: "UPDATE_ADUAN", payload: { id: a.id, status: e.target.value, catatanPengurus: a.catatanPengurus } }),
                                   });
                                   loadData();
+                                  notify("Status aduan diperbarui.", "success");
                                 }}
-                                className="px-2.5 py-1.5 rounded border bg-white font-bold w-full sm:w-auto"
+                                className="app-select px-3 py-1.5 rounded-xl border border-slate-200 bg-white font-bold w-full sm:w-auto"
                               >
                                 <option value="Belum Dibaca">Belum Dibaca</option>
                                 <option value="Ditindaklanjuti">Ditindaklanjuti</option>
                                 <option value="Selesai">Selesai</option>
                               </select>
                             </div>
-                            <p className="text-xs sm:text-sm text-slate-800">{a.pesan}</p>
+                            <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">{a.pesan}</p>
                           </div>
-                        ))
-                      )}
-                    </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
+
+                {menuInternal === "9" && <SopWorkspace data={data} onRefresh={loadData} />}
+                {menuInternal === "10" && <PendaftaranWorkspace data={data} staffUser={staffUser} onRefresh={loadData} />}
               </section>
             </div>
           )}
         </main>
       )}
+
+      {/* ==================== MODALS ==================== */}
+      {showDaftarModal && (
+        <PendaftaranModal
+          sim={sim}
+          sopList={data.sop || []}
+          staffList={data.staff || []}
+          onClose={() => setShowDaftarModal(false)}
+          onSuccess={() => loadData()}
+        />
+      )}
+
+      {showAktivasiModal && (
+        <AktivasiOrtuModal
+          onClose={() => setShowAktivasiModal(false)}
+          onActivatedLogin={(kls, uname, pass) => {
+            setTabUmum("ortu");
+            setOrtuKelas(kls);
+            setOrtuUser(uname);
+            setOrtuPass(pass);
+            notify("Kredensial terisi otomatis — klik Masuk!", "info");
+          }}
+        />
+      )}
+
+      {selectedPhbiModal && (
+        <div className="no-print fixed inset-0 z-[85] bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 animate-soft-fade">
+          <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] overflow-y-auto animate-modal-pop">
+            <div className="relative">
+              <img
+                src={normalizeDriveImageUrl(selectedPhbiModal.posterUrl || "") || "/posters/phbi-maulid-nabi.png"}
+                alt={selectedPhbiModal.judul}
+                className="w-full aspect-[2.3/1] object-cover"
+              />
+              <button
+                type="button"
+                onClick={() => setSelectedPhbiModal(null)}
+                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-slate-950/55 text-white font-bold backdrop-blur-sm hover:bg-slate-950/80"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-5 sm:p-6 space-y-4">
+              <div>
+                <span className="inline-block text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#0F5132] border border-emerald-200">
+                  {selectedPhbiModal.kategori || "PHBI"} • {selectedPhbiModal.tanggal || "Masjid Asmaul Husna"}
+                </span>
+                <h3 className="text-lg font-extrabold text-[#0F4C5C] mt-1.5">{selectedPhbiModal.judul}</h3>
+                <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">{selectedPhbiModal.deskripsi}</p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-center">
+                <p className="text-xs font-extrabold text-[#0F5132]">
+                  Infaq Acara / PHBI (Saran: {formatRupiah(selectedPhbiModal.nominalSaran)})
+                </p>
+                <p className="text-xs text-slate-700">
+                  {selectedPhbiModal.namaBank || sim.bankMasjid || "Bank Resmi"} •{" "}
+                  <b className="font-mono text-[#0F4C5C]">{selectedPhbiModal.noRekening || sim.noRekMasjid || "—"}</b>
+                  <br />a.n. {selectedPhbiModal.atasNama || sim.atasNamaMasjid || "Masjid Asmaul Husna"}
+                </p>
+                {(selectedPhbiModal.qrisUrl || sim.qrisMasjidUrl) ? (
+                  <img
+                    src={normalizeDriveImageUrl(selectedPhbiModal.qrisUrl || sim.qrisMasjidUrl)}
+                    alt="QRIS PHBI"
+                    className="w-44 h-44 object-contain mx-auto rounded-2xl border border-slate-200 p-2 bg-white mt-2"
+                  />
+                ) : (
+                  <p className="text-[11px] text-slate-400 pt-1">
+                    QRIS dapat ditambahkan di Menu 6 (Infaq &amp; PHBI).
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedPhbiModal(null)}
+                className="w-full py-3 rounded-2xl bg-[#0F5132] text-white font-bold text-sm"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <ToastProvider>
+      <SimAppContent />
+    </ToastProvider>
   );
 }

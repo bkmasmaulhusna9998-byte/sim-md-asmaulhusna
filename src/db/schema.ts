@@ -4,6 +4,7 @@ export const pengaturanSim = sqliteTable("pengaturan_sim", {
   id: integer("id").primaryKey(),
   namaMadrasah: text("nama_madrasah").default("MADRASAH ASMAUL HUSNA"),
   subJudul: text("sub_judul").default("Yayasan Pendidikan & Sosial Asmaul Husna"),
+  alamat: text("alamat").default("Kompleks Masjid Asmaul Husna, Subang, Jawa Barat"),
   logoUrl: text("logo_url").default(""),
   warnaUtama: text("warna_utama").default("#0F5132"),
   warnaAksen: text("warna_aksen").default("#D4AF37"),
@@ -16,6 +17,11 @@ export const pengaturanSim = sqliteTable("pengaturan_sim", {
   latarKelasC: text("latar_kelas_c").default("tema-emerald-klasik"),
   linkSimMasjid: text("link_sim_masjid").default("#promosi-masjid"),
   teksPromosiMasjid: text("teks_promosi_masjid").default("Mari Dukung Program Pembangunan & Kemakmuran Masjid Asmaul Husna"),
+  namaMasjid: text("nama_masjid").default("Masjid Asmaul Husna"),
+  bankMasjid: text("bank_masjid").default(""),
+  noRekMasjid: text("no_rek_masjid").default(""),
+  atasNamaMasjid: text("atas_nama_masjid").default("DKM Masjid Asmaul Husna"),
+  qrisMasjidUrl: text("qris_masjid_url").default(""),
 });
 
 export const akunStaff = sqliteTable("akun_staff", {
@@ -26,7 +32,7 @@ export const akunStaff = sqliteTable("akun_staff", {
   waliKelas: text("wali_kelas").default(""),
   username: text("username").notNull().unique(),
   password: text("password").notNull(),
-  hakAksesMenu: text("hak_akses_menu").default('["1","2","3","4","5","6","7","8"]'),
+  hakAksesMenu: text("hak_akses_menu").default('["1","2","3","4","5","6","7","8","9","10"]'),
   namaBank: text("nama_bank").default(""),
   noRekening: text("no_rekening").default(""),
   atasNama: text("atas_nama").default(""),
@@ -43,6 +49,7 @@ export const dataSantri = sqliteTable("data_santri", {
   namaOrtu: text("nama_ortu").notNull(),
   noWaOrtu: text("no_wa_ortu").default(""),
   statusInfaqBulanIni: text("status_infaq_bulan_ini").default("BELUM"),
+  terakhirAlertInfaq: text("terakhir_alert_infaq").default(""),
   totalPoin: integer("total_poin").default(0),
   totalHadir: integer("total_hadir").default(0),
 });
@@ -113,6 +120,9 @@ export const pengaturanBotWa = sqliteTable("pengaturan_bot_wa", {
   idGrupOrtuGuru: text("id_grup_ortu_guru").default(""),
   idGrupGuru: text("id_grup_guru").default(""),
   idGrupSantriRohis: text("id_grup_santri_rohis").default(""),
+  autoAlertInfaq: integer("auto_alert_infaq").default(1),
+  notifDaftarBaru: integer("notif_daftar_baru").default(1),
+  templateAlertInfaq: text("template_alert_infaq").default("Assalamu'alaikum Wr. Wb. Bapak/Ibu {nama_ortu}, kami mengingatkan dengan lembut bahwa infaq syahriah ananda {nama_santri} (Kelas {kelas}) sebesar Rp {nominal} untuk bulan ini belum tercatat. Pembayaran dapat ditransfer ke {bank} {rekening} a.n. {atas_nama} atau melalui QRIS di SIM Madrasah Asmaul Husna. Jazakumullahu Khairan."),
 });
 
 export const pengumumanWa = sqliteTable("pengumuman_wa", {
@@ -148,4 +158,48 @@ export const infoKbm = sqliteTable("info_kbm", {
   statusKbm: text("status_kbm").default("AKTIF - KBM BERJALAN NORMAL"),
   jamBelajar: text("jam_belajar").default("15.30 - 17.30 WIB"),
   catatanHariIni: text("catatan_hari_ini").default("Mohon kehadiran santri 10 menit sebelum sholat Ashar berjamaah."),
+});
+
+export const acaraPhbi = sqliteTable("acara_phbi", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  judul: text("judul").notNull(),
+  kategori: text("kategori").default("PHBI"),
+  tanggal: text("tanggal").default(""),
+  deskripsi: text("deskripsi").default(""),
+  nominalSaran: integer("nominal_saran").default(25000),
+  namaBank: text("nama_bank").default(""),
+  noRekening: text("no_rekening").default(""),
+  atasNama: text("atas_nama").default("Panitia PHBI Masjid Asmaul Husna"),
+  qrisUrl: text("qris_url").default(""),
+  posterUrl: text("poster_url").default("/posters/phbi-maulid-nabi.png"),
+  statusAktif: text("status_aktif").default("AKTIF"),
+  tampilDiBanner: integer("tampil_di_banner").default(1),
+});
+
+export const dokumenSop = sqliteTable("dokumen_sop", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  judul: text("judul").notNull(),
+  kategori: text("kategori").default("Tata Tertib"),
+  isi: text("isi").notNull(),
+  urutan: integer("urutan").default(1),
+  statusPublish: text("status_publish").default("PUBLISHED"),
+  updatedAt: text("updated_at").default(""),
+});
+
+export const pendaftaranSantri = sqliteTable("pendaftaran_santri", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  kodeDaftar: text("kode_daftar").notNull().unique(),
+  tanggalDaftar: text("tanggal_daftar").notNull(),
+  namaOrtu: text("nama_ortu").notNull(),
+  alamat: text("alamat").notNull(),
+  noWaOrtu: text("no_wa_ortu").notNull(),
+  namaAnak: text("nama_anak").notNull(),
+  usia: text("usia").default(""),
+  sekolahKelas: text("sekolah_kelas").default(""),
+  targetKelas: text("target_kelas").notNull(),
+  terakhirNgaji: text("terakhir_ngaji").default(""),
+  hafalanSaatIni: text("hafalan_saat_ini").default(""),
+  statusPersetujuan: integer("status_persetujuan").default(1),
+  statusTerima: text("status_terima").default("MENUNGGU"),
+  catatan: text("catatan").default(""),
 });

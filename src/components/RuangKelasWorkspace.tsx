@@ -8,6 +8,7 @@ import {
   DOA_HARIAN_KELAS_A,
 } from "@/lib/constants";
 import { normalizeDriveImageUrl } from "@/lib/drive";
+import { useToast } from "@/components/ToastSystem";
 
 const PILIHAN_BARIS_IQRA = [
   "FULL 1 Halaman",
@@ -57,7 +58,7 @@ function normalizeJenisFromSchedule(raw?: string): string {
 function getCapaianSummary(st: any, defaultMateri: string): string {
   const jenis = st.jenisCapaian || normalizeJenisFromSchedule(defaultMateri);
   if (jenis === "Iqra") {
-    if (!st.iqraJilid && !st.iqraHalaman && !st.iqraBaris) return "";
+    if (!st.iqraJilid && !st.iqraHalaman && !st.iqraBarisMode) return "";
     const jilid = st.iqraJilid || "Iqra 1";
     const hal = st.iqraHalaman || "1";
     const baris = st.iqraBarisMode === "MANUAL"
@@ -72,9 +73,7 @@ function getCapaianSummary(st: any, defaultMateri: string): string {
     const ayat = st.quranFull ? "FULL 1 Surat" : (st.quranAyat ? `Ayat ${st.quranAyat}` : "");
     return `${juz}${surat}${ayat ? ` (${ayat})` : ""}`;
   }
-  const doa = st.doaAdab || "";
-  const cat = st.catatanGuru || "";
-  return [doa, cat].filter(Boolean).join(" — ");
+  return [st.doaAdab || "", st.catatanGuru || ""].filter(Boolean).join(" — ");
 }
 
 export default function RuangKelasWorkspace({
@@ -86,12 +85,12 @@ export default function RuangKelasWorkspace({
   data: any;
   onRefresh: () => void;
 }) {
+  const { notify } = useToast();
   const isKelasB = kelas === "B";
   const [subMenu, setSubMenu] = useState<string>("presensi");
   const [tanggal, setTanggal] = useState<string>(getTodayLocal());
   const [filterSubA, setFilterSubA] = useState<string>("SEMUA");
   const [savingAll, setSavingAll] = useState<boolean>(false);
-  const [saveMsg, setSaveMsg] = useState<string>("");
   const [formState, setFormState] = useState<Record<number, any>>({});
   const [expandedMap, setExpandedMap] = useState<Record<number, boolean>>({});
   const [subKelasJadwal, setSubKelasJadwal] = useState<string>(kelas === "A" ? "A Kecil" : "UMUM");
@@ -123,7 +122,6 @@ export default function RuangKelasWorkspace({
     return kelas === "C" ? "Hafalan Al-Quran" : "Iqra";
   };
 
-  // Sinkronisasi state awal dari data tersimpan pada tanggal & kelas terpilih
   useEffect(() => {
     const nextState: Record<number, any> = {};
     const presensiHari = (data?.presensi || []).filter(
@@ -188,12 +186,7 @@ export default function RuangKelasWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tanggal, kelas, data?.presensi, data?.poinB, data?.santri?.length, data?.jadwal]);
 
-  useEffect(() => {
-    setSaveMsg("");
-  }, [tanggal, kelas]);
-
   const updateRow = (santriId: number, patch: any) => {
-    setSaveMsg("");
     setFormState((prev) => ({
       ...prev,
       [santriId]: { ...(prev[santriId] || { statusHadir: "Masuk", poinInput: isKelasB ? {} : null }), ...patch },
@@ -212,7 +205,6 @@ export default function RuangKelasWorkspace({
   };
 
   const tandaiSemuaMasuk = () => {
-    setSaveMsg("");
     setFormState((prev) => {
       const next = { ...prev };
       for (const s of santriKelas) {
@@ -231,12 +223,12 @@ export default function RuangKelasWorkspace({
       }
       return next;
     });
+    notify("Semua santri ditandai Masuk.", "info");
   };
 
   const simpanSemuaPresensi = async () => {
     if (santriKelas.length === 0) return;
     setSavingAll(true);
-    setSaveMsg("");
 
     const entries = santriKelas.map((s: any) => {
       const defaultMateri = getJadwalSantri(s.subKelas);
@@ -283,48 +275,68 @@ export default function RuangKelasWorkspace({
         const countI = entries.filter((e: any) => e.statusHadir === "Izin").length;
         const countS = entries.filter((e: any) => e.statusHadir === "Sakit").length;
         const countA = entries.filter((e: any) => e.statusHadir === "Tanpa Keterangan").length;
-        setSaveMsg(`Tersimpan (${entries.length} santri) — M: ${countM}, I: ${countI}, S: ${countS}, A: ${countA}`);
+        notify(
+          `${entries.length} santri tersimpan — M: ${countM}, I: ${countI}, S: ${countS}, A: ${countA}`,
+          "success",
+          "Presensi Tersimpan"
+        );
       } else {
-        alert(json.error || "Gagal menyimpan presensi.");
+        notify(json.error || "Gagal menyimpan presensi.", "error");
       }
     } catch {
-      alert("Terjadi gangguan koneksi saat menyimpan presensi.");
+      notify("Gangguan koneksi saat menyimpan presensi.", "error");
     }
     setSavingAll(false);
+  };
+
+  const toggleInfaqQuick = async (s: any) => {
+    const next = s.statusInfaqBulanIni === "LUNAS" ? "BELUM" : "LUNAS";
+    await fetch("/api/sim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "UPDATE_STATUS_INFAQ_SANTRI", payload: { santriId: s.id, statusInfaqBulanIni: next } }),
+    });
+    onRefresh();
+    notify(`Infaq ${s.nama} ditandai ${next}.`, next === "LUNAS" ? "success" : "warning");
   };
 
   const downloadTemplateExcel = () => {
     const ws = XLSX.utils.json_to_sheet([
       {
-        NIS: `${kelas}-001`, Nama_Santri: "Ahmad Fauzan", Sub_Kelas: kelas === "A" ? "A Kecil" : "Reguler",
-        Nama_Orangtua: "Bapak Hendra", No_WA_Ortu: "081234567890", Username_Ortu: "fauzan01", Password_Ortu: "123456",
+        NIS: `${kelas}-001`, Nama_Santri: "Nama Santri", Sub_Kelas: kelas === "A" ? "A Kecil" : "Reguler",
+        Nama_Orangtua: "Nama Wali", No_WA_Ortu: "081234567890", Username_Ortu: "santri01", Password_Ortu: "123456",
       },
     ]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, `Santri_Kelas_${kelas}`);
     XLSX.writeFile(wb, `Template_Santri_Kelas_${kelas}.xlsx`);
+    notify("Template Excel diunduh.", "info");
   };
 
   const handleUploadExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setImporting(true);
-    const buffer = await file.arrayBuffer();
-    const wb = XLSX.read(buffer);
-    const json: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
-    const rows = json.map((r) => ({
-      nis: r.NIS || r.nis || "", nama: r.Nama_Santri || r.Nama || r.nama || "",
-      subKelas: r.Sub_Kelas || r.sub_kelas || (kelas === "A" ? "A Kecil" : "Reguler"),
-      namaOrtu: r.Nama_Orangtua || r.Orangtua || r.nama_ortu || "",
-      noWaOrtu: r.No_WA_Ortu || "", usernameOrtu: r.Username_Ortu || "", passwordOrtu: String(r.Password_Ortu || "123456"),
-    }));
-    await fetch("/api/sim", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "IMPORT_SANTRI", payload: { kelas, rows } }),
-    });
+    try {
+      const buffer = await file.arrayBuffer();
+      const wb = XLSX.read(buffer);
+      const json: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+      const rows = json.map((r) => ({
+        nis: r.NIS || r.nis || "", nama: r.Nama_Santri || r.Nama || r.nama || "",
+        subKelas: r.Sub_Kelas || r.sub_kelas || (kelas === "A" ? "A Kecil" : "Reguler"),
+        namaOrtu: r.Nama_Orangtua || r.Orangtua || r.nama_ortu || "",
+        noWaOrtu: r.No_WA_Ortu || "", usernameOrtu: r.Username_Ortu || "", passwordOrtu: String(r.Password_Ortu || "123456"),
+      }));
+      await fetch("/api/sim", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "IMPORT_SANTRI", payload: { kelas, rows } }),
+      });
+      onRefresh();
+      notify(`${rows.length} santri berhasil diimpor ke Kelas ${kelas}.`, "success");
+    } catch {
+      notify("Gagal membaca file Excel.", "error");
+    }
     setImporting(false);
-    onRefresh();
-    alert(`Berhasil mengimpor ${rows.length} santri ke Kelas ${kelas}!`);
   };
 
   const handleImportSheet = async () => {
@@ -346,10 +358,11 @@ export default function RuangKelasWorkspace({
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "IMPORT_SANTRI", payload: { kelas, rows } }),
       });
+      setSheetUrl("");
       onRefresh();
-      alert(`Berhasil mengimpor ${rows.length} santri dari Google Sheets ke Kelas ${kelas}!`);
+      notify(`${rows.length} santri diimpor dari Google Sheets.`, "success");
     } catch {
-      alert("Gagal membaca Google Sheets. Pastikan akses link diatur ke 'Siapa saja yang memiliki link dapat melihat'.");
+      notify("Gagal membaca Google Sheets. Pastikan izin akses link dibuka.", "error");
     }
     setImporting(false);
   };
@@ -365,46 +378,48 @@ export default function RuangKelasWorkspace({
   const bottomThree = [...santriKelas].sort((a, b) => (a.totalPoin || 0) - (b.totalPoin || 0)).slice(0, 3);
 
   const subMenus = [
-    { id: "presensi", label: "1. Presensi & Capaian" },
-    ...(isKelasB ? [{ id: "klasemen", label: "2. Klasemen Point" }] : []),
-    { id: "jadwal", label: `${isKelasB ? "3" : "2"}. Atur Jadwal` },
-    { id: "santri", label: `${isKelasB ? "4" : "3"}. Data Santri` },
-    { id: "dokumentasi", label: `${isKelasB ? "5" : "4"}. Dokumentasi` },
+    { id: "presensi", label: "Presensi & Capaian" },
+    ...(isKelasB ? [{ id: "klasemen", label: "Klasemen Point" }] : []),
+    { id: "jadwal", label: "Atur Jadwal" },
+    { id: "santri", label: "Data Santri" },
+    { id: "dokumentasi", label: "Dokumentasi" },
   ];
 
   const jadwalUtamaHariIni = getJadwalSantri(kelas === "A" ? (filterSubA === "SEMUA" ? "A Kecil" : filterSubA) : "UMUM");
+  const dokKelas = (data?.dok || []).filter((d: any) => d.kelas === kelas);
 
   return (
-    <div className={`p-3.5 sm:p-5 ${radius} ${latarClass} border border-slate-200 shadow-sm space-y-4`}>
+    <div className={`p-3.5 sm:p-5 ${radius} ${latarClass} border border-slate-200/90 shadow-sm space-y-4`}>
       {/* Header Ruang Kelas */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/80 pb-3.5">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#0F5132] text-white">
             Ruang Wali Kelas {kelas}
           </span>
-          <h2 className="text-lg sm:text-2xl font-bold text-[#0F4C5C] mt-1 leading-tight">
+          <h2 className="text-lg sm:text-2xl font-extrabold text-[#0F4C5C] mt-1 leading-tight">
             Manajemen Kelas {kelas} {isKelasB ? "— Sistem Point" : ""}
           </h2>
         </div>
 
-        <div className="flex items-center justify-between sm:justify-start gap-2 bg-white px-3 py-2 rounded-xl border border-slate-200 w-full sm:w-auto">
-          <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">KBM ({hariIni}):</span>
+        <div className="flex items-center justify-between sm:justify-start gap-2 bg-white px-3.5 py-2 rounded-2xl border border-slate-200 shadow-sm w-full sm:w-auto">
+          <span className="text-xs font-bold text-slate-500 whitespace-nowrap">{hariIni}:</span>
           <input
             type="date"
             value={tanggal}
             onChange={(e) => setTanggal(e.target.value)}
-            className="text-xs sm:text-sm font-bold text-[#0F5132] outline-none bg-transparent"
+            className="text-xs sm:text-sm font-bold text-[#0F5132] outline-none bg-transparent cursor-pointer"
           />
         </div>
       </div>
 
-      {/* Navigasi Sub-Menu */}
+      {/* Sub-Menu Pill Rounded */}
       <div className={`grid grid-cols-2 ${isKelasB ? "sm:grid-cols-3 lg:grid-cols-5" : "sm:grid-cols-4"} gap-2`}>
         {subMenus.map((m) => (
           <button
             key={m.id}
+            type="button"
             onClick={() => setSubMenu(m.id)}
-            className={`px-3 py-2.5 text-center sm:text-left font-bold text-xs sm:text-sm transition border ${radius} ${
+            className={`px-3.5 py-2.5 text-center font-bold text-xs sm:text-sm transition border rounded-2xl ${
               subMenu === m.id
                 ? "bg-[#0F5132] text-white border-[#D4AF37] shadow-md"
                 : "bg-white text-slate-700 border-slate-200 hover:border-[#0F5132]"
@@ -418,24 +433,23 @@ export default function RuangKelasWorkspace({
       {/* SUB-MENU 1: PRESENSI RINGKAS & SIMPEL */}
       {subMenu === "presensi" && (
         <div className="space-y-3">
-          {/* Baris Filter + Kontrol Cepat */}
-          <div className="bg-white px-3.5 py-2.5 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="space-y-0.5">
+          <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                <span className="font-bold text-[#0F4C5C]">Jadwal {hariIni}: {jadwalUtamaHariIni}</span>
-                <span className="text-slate-400">•</span>
+                <span className="font-extrabold text-[#0F4C5C]">Jadwal {hariIni}: {jadwalUtamaHariIni}</span>
+                <span className="text-slate-300">|</span>
                 <span className="text-slate-500">
-                  <b>M</b>=Masuk &nbsp;<b>I</b>=Izin &nbsp;<b>S</b>=Sakit &nbsp;<b>A</b>=Alpa
+                  <b>M</b> Masuk &nbsp;<b>I</b> Izin &nbsp;<b>S</b> Sakit &nbsp;<b>A</b> Alpa
                 </span>
               </div>
               {kelas === "A" && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
                   {["SEMUA", "A Kecil", "A Besar"].map((sub) => (
                     <button
                       key={sub}
                       type="button"
                       onClick={() => setFilterSubA(sub)}
-                      className={`px-2.5 py-1 text-[11px] font-bold rounded-full border ${
+                      className={`px-3 py-1 text-[11px] font-bold rounded-full border transition ${
                         filterSubA === sub ? "bg-[#0F4C5C] text-white border-[#0F4C5C]" : "bg-slate-50 text-slate-600 border-slate-200"
                       }`}
                     >
@@ -450,27 +464,19 @@ export default function RuangKelasWorkspace({
               <button
                 type="button"
                 onClick={tandaiSemuaMasuk}
-                className="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-50 text-[#0F5132] border border-emerald-300 hover:bg-emerald-100 whitespace-nowrap self-start sm:self-center"
+                className="px-3.5 py-2 text-xs font-bold rounded-xl bg-emerald-50 text-[#0F5132] border border-emerald-200 hover:bg-emerald-100 whitespace-nowrap self-start sm:self-center transition"
               >
                 ✓ Tandai Semua Masuk
               </button>
             )}
           </div>
 
-          {saveMsg && (
-            <div className="bg-emerald-50 border border-emerald-300 text-emerald-900 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-between gap-2">
-              <span>✓ {saveMsg}</span>
-              <button type="button" onClick={() => setSaveMsg("")} className="text-emerald-700 text-xs underline">Tutup</button>
-            </div>
-          )}
-
-          {/* Daftar Ringkas 1 Baris per Santri */}
           {santriKelas.length === 0 ? (
-            <div className="bg-white p-6 rounded-xl text-center text-sm text-slate-500 border">
-              Belum ada santri di Kelas {kelas}. Tambahkan di sub-menu <b>Data Santri</b>.
+            <div className="bg-white p-8 rounded-2xl text-center text-sm text-slate-500 border border-slate-200">
+              Belum ada santri di Kelas {kelas}. Tambahkan lewat tab <b>Data Santri</b>.
             </div>
           ) : (
-            <div className={`bg-white ${radius} border border-slate-200 divide-y divide-slate-200 overflow-hidden shadow-sm`}>
+            <div className="space-y-2.5">
               {santriKelas.map((s: any, idx: number) => {
                 const defaultMateri = getJadwalSantri(s.subKelas);
                 const st = formState[s.id] || {
@@ -499,60 +505,68 @@ export default function RuangKelasWorkspace({
                 const summary = isMasuk ? getCapaianSummary(st, defaultMateri) : "";
 
                 return (
-                  <div key={s.id} className="px-3.5 py-2.5 sm:px-4 sm:py-3 hover:bg-slate-50/60 transition">
+                  <div
+                    key={s.id}
+                    className={`bg-white px-4 py-3 rounded-2xl border shadow-sm transition ${
+                      isOpen ? "border-[#0F5132]/40 ring-2 ring-[#0F5132]/5" : "border-slate-200 hover:border-slate-300"
+                    }`}
+                  >
                     {/* Baris Utama Ringkas */}
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2.5">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <span className="text-xs font-bold text-slate-400">{idx + 1}.</span>
-                          <span className="text-sm sm:text-[15px] font-bold text-slate-900 truncate">{s.nama}</span>
+                          <span className="w-6 h-6 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-extrabold inline-flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <span className="text-sm sm:text-[15px] font-extrabold text-slate-900 truncate">{s.nama}</span>
                           {kelas === "A" && s.subKelas && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-[#0F5132] border border-emerald-200">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-[#0F5132] border border-emerald-200">
                               {s.subKelas}
                             </span>
                           )}
                           {isKelasB && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
                               {s.totalPoin || 0} pts
                             </span>
                           )}
                           {st.alreadySaved && (
-                            <span className="text-[10px] font-semibold text-emerald-700" title="Sudah tersimpan pada tanggal ini">●</span>
+                            <span className="w-2 h-2 rounded-full bg-emerald-500" title="Sudah tersimpan pada tanggal ini" />
                           )}
                         </div>
 
-                        {/* Baris Aksi Mini / Status */}
-                        <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px]">
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
                           {!isMasuk ? (
                             <span className="text-slate-500 italic">
-                              Status: <b>{status}</b> (tidak perlu isi capaian)
+                              Status: <b>{status}</b> (tanpa capaian)
                             </span>
                           ) : (
                             <>
                               <button
                                 type="button"
                                 onClick={() => toggleExpand(s.id)}
-                                className="font-bold text-[#0F4C5C] hover:text-[#0F5132] inline-flex items-center gap-1"
+                                className={`px-2.5 py-1 rounded-full font-bold transition ${
+                                  isOpen
+                                    ? "bg-[#0F4C5C] text-white"
+                                    : "bg-slate-100 text-[#0F4C5C] hover:bg-emerald-50 hover:text-[#0F5132]"
+                                }`}
                               >
-                                <span>
-                                  {isOpen
-                                    ? "▲ Tutup"
-                                    : isKelasB
-                                    ? "✎ Isi Capaian & Poin ▼"
-                                    : jenisAktif === "Iqra"
-                                    ? "✎ Isi Iqra ▼"
-                                    : jenisAktif === "Hafalan Al-Quran"
-                                    ? "✎ Isi Al-Qur'an ▼"
-                                    : "✎ Isi Capaian ▼"}
-                                </span>
+                                {isOpen
+                                  ? "▲ Tutup"
+                                  : isKelasB
+                                  ? "✎ Isi Capaian & Poin"
+                                  : jenisAktif === "Iqra"
+                                  ? "✎ Isi Iqra"
+                                  : jenisAktif === "Hafalan Al-Quran"
+                                  ? "✎ Isi Al-Qur'an"
+                                  : "✎ Isi Capaian"}
                               </button>
                               {isKelasB && (
-                                <span className="font-bold px-1.5 py-0.5 rounded-full bg-[#0F5132] text-[#D4AF37] text-[10px]">
+                                <span className="font-bold px-2 py-0.5 rounded-full bg-[#0F5132] text-[#E6C768] text-[10px]">
                                   Hari ini: {previewPoinB > 0 ? `+${previewPoinB}` : previewPoinB}
                                 </span>
                               )}
                               {summary && !isOpen && (
-                                <span className="text-slate-500 truncate max-w-[230px] sm:max-w-xs">
+                                <span className="text-slate-500 truncate max-w-[210px] sm:max-w-xs">
                                   {summary}
                                 </span>
                               )}
@@ -561,7 +575,6 @@ export default function RuangKelasWorkspace({
                         </div>
                       </div>
 
-                      {/* 4 Tombol Kompak M / I / S / A */}
                       <div className="flex items-center gap-1 shrink-0">
                         {STATUS_OPTIONS.map((opt) => {
                           const active = status === opt.key;
@@ -571,10 +584,10 @@ export default function RuangKelasWorkspace({
                               type="button"
                               title={opt.title}
                               onClick={() => setStatusSantri(s.id, opt.key)}
-                              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg border text-xs font-extrabold transition ${
+                              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border text-xs font-extrabold transition ${
                                 active
                                   ? opt.activeClass
-                                  : "bg-white text-slate-600 border-slate-200 hover:border-slate-400"
+                                  : "bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-400"
                               }`}
                             >
                               {opt.short}
@@ -584,14 +597,13 @@ export default function RuangKelasWorkspace({
                       </div>
                     </div>
 
-                    {/* Panel Expandable (Hanya muncul saat M & diklik) */}
+                    {/* Panel Expandable */}
                     {isOpen && (
-                      <div className="mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                        {/* Poin Harian — KHUSUS KELAS B */}
+                      <div className="mt-3 p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200 space-y-3 animate-modal-pop">
                         {isKelasB && (
-                          <div className="bg-amber-50/80 border border-amber-200 p-2.5 rounded-lg space-y-1.5">
+                          <div className="bg-amber-50/90 border border-amber-200 p-3 rounded-xl space-y-2">
                             <div className="flex items-center justify-between text-[11px]">
-                              <span className="font-bold text-amber-900">Point Harian (Masuk otomatis +3)</span>
+                              <span className="font-extrabold text-amber-900">Point Harian (Masuk otomatis +3)</span>
                               <span className="font-extrabold text-[#0F5132]">
                                 Total: {previewPoinB > 0 ? `+${previewPoinB}` : previewPoinB}
                               </span>
@@ -609,12 +621,12 @@ export default function RuangKelasWorkspace({
                                     key={item.key}
                                     type="button"
                                     onClick={() => updateRow(s.id, { poinInput: { ...pIn, [item.key]: !checked } })}
-                                    className={`px-2.5 py-1.5 text-[11px] font-bold rounded-lg border transition ${
+                                    className={`px-3 py-1.5 text-[11px] font-bold rounded-xl border transition ${
                                       checked
                                         ? item.pos
-                                          ? "bg-emerald-700 text-white border-emerald-700"
-                                          : "bg-rose-700 text-white border-rose-700"
-                                        : "bg-white text-slate-700 border-slate-300"
+                                          ? "bg-emerald-700 text-white border-emerald-700 shadow-sm"
+                                          : "bg-rose-700 text-white border-rose-700 shadow-sm"
+                                        : "bg-white text-slate-700 border-slate-200"
                                     }`}
                                   >
                                     {checked ? "✓ " : ""}{item.label}
@@ -625,9 +637,8 @@ export default function RuangKelasWorkspace({
                           </div>
                         )}
 
-                        {/* Pilihan Cepat Jenis Materi (bisa ganti Iqra / Al-Qur'an / Doa di Kelas C dkk.) */}
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] font-semibold text-slate-500 mr-1">Materi:</span>
+                          <span className="text-[11px] font-bold text-slate-500 mr-1">Materi:</span>
                           {[
                             { id: "Iqra", label: "Iqra" },
                             { id: "Hafalan Al-Quran", label: "Al-Qur'an" },
@@ -642,10 +653,10 @@ export default function RuangKelasWorkspace({
                                 key={mat.id}
                                 type="button"
                                 onClick={() => updateRow(s.id, { jenisCapaian: mat.id })}
-                                className={`px-2.5 py-1 text-[11px] font-bold rounded-full border transition ${
+                                className={`px-3 py-1.5 text-[11px] font-bold rounded-full border transition ${
                                   active
-                                    ? "bg-[#0F4C5C] text-white border-[#0F4C5C]"
-                                    : "bg-white text-slate-600 border-slate-300 hover:border-[#0F4C5C]"
+                                    ? "bg-[#0F4C5C] text-white border-[#0F4C5C] shadow-sm"
+                                    : "bg-white text-slate-600 border-slate-200 hover:border-[#0F4C5C]"
                                 }`}
                               >
                                 {mat.label}
@@ -654,13 +665,12 @@ export default function RuangKelasWorkspace({
                           })}
                         </div>
 
-                        {/* Form Capaian Simpel */}
                         {jenisAktif === "Iqra" ? (
                           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
                             <select
                               value={st.iqraJilid || "Iqra 1"}
                               onChange={(e) => updateRow(s.id, { iqraJilid: e.target.value })}
-                              className="px-2.5 py-2 text-xs font-bold rounded-lg border bg-white w-full sm:w-auto"
+                              className="app-select px-3 py-2.5 text-xs font-bold rounded-xl border border-slate-200 w-full sm:w-auto"
                             >
                               {["Iqra 1", "Iqra 2", "Iqra 3", "Iqra 4", "Iqra 5", "Iqra 6"].map((iq) => (
                                 <option key={iq} value={iq}>{iq}</option>
@@ -669,7 +679,7 @@ export default function RuangKelasWorkspace({
                             <select
                               value={st.iqraHalaman || "1"}
                               onChange={(e) => updateRow(s.id, { iqraHalaman: e.target.value })}
-                              className="px-2.5 py-2 text-xs font-bold rounded-lg border bg-white w-full sm:w-auto"
+                              className="app-select px-3 py-2.5 text-xs font-bold rounded-xl border border-slate-200 w-full sm:w-auto"
                             >
                               {Array.from({ length: 32 }, (_, i) => String(i + 1)).map((hal) => (
                                 <option key={hal} value={hal}>Hal {hal}</option>
@@ -678,7 +688,7 @@ export default function RuangKelasWorkspace({
                             <select
                               value={st.iqraBarisMode || "FULL 1 Halaman"}
                               onChange={(e) => updateRow(s.id, { iqraBarisMode: e.target.value })}
-                              className="col-span-2 sm:col-span-1 px-2.5 py-2 text-xs font-bold rounded-lg border bg-white w-full sm:w-auto"
+                              className="app-select col-span-2 sm:col-span-1 px-3 py-2.5 text-xs font-bold rounded-xl border border-slate-200 w-full sm:w-auto"
                             >
                               {PILIHAN_BARIS_IQRA.map((b) => (
                                 <option key={b} value={b}>
@@ -692,7 +702,7 @@ export default function RuangKelasWorkspace({
                                 placeholder="Contoh: 2-5"
                                 value={st.iqraBarisManual || ""}
                                 onChange={(e) => updateRow(s.id, { iqraBarisManual: e.target.value })}
-                                className="col-span-2 sm:col-span-1 px-2.5 py-2 text-xs rounded-lg border bg-white w-full sm:w-32"
+                                className="app-input col-span-2 sm:col-span-1 px-3 py-2.5 text-xs rounded-xl border border-slate-200 bg-white w-full sm:w-32"
                               />
                             )}
                           </div>
@@ -701,7 +711,7 @@ export default function RuangKelasWorkspace({
                             <select
                               value={st.quranJuz || "Juz 30"}
                               onChange={(e) => updateRow(s.id, { quranJuz: e.target.value })}
-                              className="px-2.5 py-2 text-xs font-bold rounded-lg border bg-white w-full sm:w-auto"
+                              className="app-select px-3 py-2.5 text-xs font-bold rounded-xl border border-slate-200 w-full sm:w-auto"
                             >
                               {Array.from({ length: 30 }, (_, i) => `Juz ${i + 1}`).map((j) => (
                                 <option key={j} value={j}>{j}</option>
@@ -710,7 +720,7 @@ export default function RuangKelasWorkspace({
                             <select
                               value={st.quranSurat || "An-Naba"}
                               onChange={(e) => updateRow(s.id, { quranSurat: e.target.value })}
-                              className="px-2.5 py-2 text-xs font-bold rounded-lg border bg-white w-full sm:w-auto"
+                              className="app-select px-3 py-2.5 text-xs font-bold rounded-xl border border-slate-200 w-full sm:w-auto"
                             >
                               {SURAT_JUZ_30_DAN_UMUM.map((sr) => (
                                 <option key={sr} value={sr}>{sr}</option>
@@ -722,15 +732,15 @@ export default function RuangKelasWorkspace({
                               placeholder="Ayat (mis: 1-5)"
                               value={st.quranFull ? "FULL 1 Surat" : (st.quranAyat || "")}
                               onChange={(e) => updateRow(s.id, { quranAyat: e.target.value })}
-                              className="px-2.5 py-2 text-xs rounded-lg border bg-white w-full sm:w-32 disabled:bg-amber-50 disabled:font-bold disabled:text-amber-900"
+                              className="app-input px-3 py-2.5 text-xs rounded-xl border border-slate-200 bg-white w-full sm:w-32 disabled:bg-amber-50 disabled:font-bold disabled:text-amber-900"
                             />
                             <button
                               type="button"
                               onClick={() => updateRow(s.id, { quranFull: !st.quranFull })}
-                              className={`px-3 py-2 text-xs font-bold rounded-lg border whitespace-nowrap ${
+                              className={`px-3.5 py-2.5 text-xs font-bold rounded-xl border whitespace-nowrap transition ${
                                 st.quranFull
-                                  ? "bg-[#D4AF37] text-slate-900 border-[#D4AF37]"
-                                  : "bg-white text-slate-700 border-slate-300"
+                                  ? "bg-[#D4AF37] text-slate-950 border-[#D4AF37]"
+                                  : "bg-white text-slate-700 border-slate-200"
                               }`}
                             >
                               ★ FULL
@@ -741,7 +751,7 @@ export default function RuangKelasWorkspace({
                             <select
                               value={st.doaAdab || DOA_HARIAN_KELAS_A[0]}
                               onChange={(e) => updateRow(s.id, { doaAdab: e.target.value })}
-                              className="px-2.5 py-2 text-xs font-bold rounded-lg border bg-white"
+                              className="app-select px-3 py-2.5 text-xs font-bold rounded-xl border border-slate-200"
                             >
                               {DOA_HARIAN_KELAS_A.map((d) => (
                                 <option key={d} value={d}>{d}</option>
@@ -752,7 +762,7 @@ export default function RuangKelasWorkspace({
                               placeholder="Catatan hafalan doa / adab..."
                               value={st.catatanGuru || ""}
                               onChange={(e) => updateRow(s.id, { catatanGuru: e.target.value })}
-                              className="px-2.5 py-2 text-xs rounded-lg border bg-white flex-1 w-full"
+                              className="app-input px-3 py-2.5 text-xs rounded-xl border border-slate-200 bg-white flex-1 w-full"
                             />
                           </div>
                         )}
@@ -763,7 +773,7 @@ export default function RuangKelasWorkspace({
                             placeholder="Catatan guru (opsional)..."
                             value={st.catatanGuru || ""}
                             onChange={(e) => updateRow(s.id, { catatanGuru: e.target.value })}
-                            className="w-full px-2.5 py-1.5 text-xs rounded-lg border bg-white"
+                            className="app-input w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"
                           />
                         )}
                       </div>
@@ -774,84 +784,79 @@ export default function RuangKelasWorkspace({
             </div>
           )}
 
-          {/* Tombol Simpan Massal */}
           {santriKelas.length > 0 && (
-            <div className="bg-white p-3 sm:p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-1 font-semibold">
-                <span className="text-emerald-700">Masuk: {countHadir}</span>
-                <span className="text-amber-600">Izin: {countIzin}</span>
-                <span className="text-sky-700">Sakit: {countSakit}</span>
-                <span className="text-rose-600">Alpa: {countAlpa}</span>
+            <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="text-xs flex flex-wrap gap-2 font-bold">
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700">Masuk: {countHadir}</span>
+                <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-700">Izin: {countIzin}</span>
+                <span className="px-2.5 py-1 rounded-full bg-sky-50 text-sky-700">Sakit: {countSakit}</span>
+                <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700">Alpa: {countAlpa}</span>
               </div>
               <button
                 type="button"
                 disabled={savingAll}
                 onClick={simpanSemuaPresensi}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#0F5132] text-white font-bold text-sm hover:bg-[#0c4228] disabled:opacity-60 shadow"
+                className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-[#0F5132] text-white font-bold text-sm hover:bg-[#0c4228] disabled:opacity-60 shadow transition"
               >
-                {savingAll ? "Menyimpan..." : `💾 Simpan Semua Presensi (${santriKelas.length})`}
+                {savingAll ? "Menyimpan..." : `Simpan Semua Presensi (${santriKelas.length})`}
               </button>
             </div>
           )}
         </div>
       )}
 
-      {/* KLASEMEN KELAS B (KHUSUS KELAS B) */}
+      {/* KLASEMEN KELAS B — BOX ROUNDED (bukan tabel Excel) */}
       {subMenu === "klasemen" && isKelasB && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-            <div className={`bg-white p-4 ${radius} border-2 border-[#D4AF37]`}>
-              <h3 className="font-bold text-sm text-[#0F5132] mb-2">🏆 Top 3 Point Terbesar</h3>
+            <div className="bg-white p-4 rounded-2xl border-2 border-[#D4AF37]/80 shadow-sm space-y-2">
+              <h3 className="font-extrabold text-sm text-[#0F5132]">Top 3 Point Terbesar</h3>
               {top3Poin.map((s: any, i: number) => (
-                <div key={s.id} className="flex justify-between py-1.5 border-b last:border-0 text-xs sm:text-sm">
-                  <span><b>#{i + 1}</b> {s.nama}</span>
-                  <span className="font-bold text-emerald-700">{s.totalPoin || 0} pts</span>
+                <div key={s.id} className="flex justify-between items-center p-2.5 rounded-xl bg-amber-50/70 text-xs">
+                  <span className="font-bold truncate">#{i + 1} {s.nama}</span>
+                  <span className="font-extrabold text-[#0F5132] shrink-0">{s.totalPoin || 0} pts</span>
                 </div>
               ))}
             </div>
-            <div className={`bg-white p-4 ${radius} border border-sky-200`}>
-              <h3 className="font-bold text-sm text-[#0F4C5C] mb-2">⭐ 1–3 Paling Sering Hadir</h3>
+            <div className="bg-white p-4 rounded-2xl border border-sky-200 shadow-sm space-y-2">
+              <h3 className="font-extrabold text-sm text-[#0F4C5C]">1–3 Paling Sering Hadir</h3>
               {top3Hadir.map((s: any, i: number) => (
-                <div key={s.id} className="flex justify-between py-1.5 border-b last:border-0 text-xs sm:text-sm">
-                  <span><b>#{i + 1}</b> {s.nama}</span>
-                  <span className="font-bold text-sky-700">{s.totalHadir || 0}x ({s.totalPoin || 0} pts)</span>
+                <div key={s.id} className="flex justify-between items-center p-2.5 rounded-xl bg-sky-50/70 text-xs">
+                  <span className="font-bold truncate">#{i + 1} {s.nama}</span>
+                  <span className="font-extrabold text-sky-700 shrink-0">{s.totalHadir || 0}x</span>
                 </div>
               ))}
             </div>
-            <div className={`bg-white p-4 ${radius} border border-rose-200`}>
-              <h3 className="font-bold text-sm text-rose-700 mb-2">⚠️ Bottom Three</h3>
+            <div className="bg-white p-4 rounded-2xl border border-rose-200 shadow-sm space-y-2">
+              <h3 className="font-extrabold text-sm text-rose-700">Perlu Semangat (Bottom 3)</h3>
               {bottomThree.map((s: any, i: number) => (
-                <div key={s.id} className="flex justify-between py-1.5 border-b last:border-0 text-xs sm:text-sm">
-                  <span><b>#{i + 1}</b> {s.nama}</span>
-                  <span className="font-bold text-rose-600">{s.totalPoin || 0} pts</span>
+                <div key={s.id} className="flex justify-between items-center p-2.5 rounded-xl bg-rose-50/70 text-xs">
+                  <span className="font-bold truncate">#{i + 1} {s.nama}</span>
+                  <span className="font-extrabold text-rose-600 shrink-0">{s.totalPoin || 0} pts</span>
                 </div>
               ))}
             </div>
           </div>
 
-          <div className={`bg-white p-4 ${radius} border border-slate-200`}>
-            <h3 className="font-bold text-sm sm:text-base text-[#0F4C5C] mb-3">Klasemen Point Keseluruhan Kelas B</h3>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs sm:text-sm text-left whitespace-nowrap">
-                <thead>
-                  <tr className="border-b bg-slate-50 text-slate-600">
-                    <th className="p-2.5">Rank</th>
-                    <th className="p-2.5">Nama Santri</th>
-                    <th className="p-2.5">Total Hadir</th>
-                    <th className="p-2.5">Total Point</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {urutPoinB.map((s: any, idx: number) => (
-                    <tr key={s.id} className="border-b">
-                      <td className="p-2.5 font-bold">#{idx + 1}</td>
-                      <td className="p-2.5 font-semibold">{s.nama}</td>
-                      <td className="p-2.5">{s.totalHadir || 0} hari</td>
-                      <td className="p-2.5 font-extrabold text-[#0F5132]">{s.totalPoin || 0} pts</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <h3 className="font-extrabold text-sm sm:text-base text-[#0F4C5C]">Klasemen Keseluruhan Kelas B</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {urutPoinB.map((s: any, idx: number) => (
+                <div key={s.id} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-extrabold shrink-0 ${idx < 3 ? "bg-[#D4AF37] text-slate-950" : "bg-white text-slate-600 border border-slate-200"}`}>
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">{s.nama}</p>
+                      <p className="text-[11px] text-slate-500">Hadir: {s.totalHadir || 0} hari</p>
+                    </div>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-[#0F5132] text-[#E6C768] text-xs font-extrabold shrink-0">
+                    {s.totalPoin || 0} pts
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -859,17 +864,18 @@ export default function RuangKelasWorkspace({
 
       {/* JADWAL MINGGUAN */}
       {subMenu === "jadwal" && (
-        <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 space-y-4`}>
+        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <h3 className="font-bold text-sm sm:text-base text-[#0F4C5C]">Jadwal Mingguan Kelas {kelas} (Senin – Minggu)</h3>
+            <h3 className="font-extrabold text-sm sm:text-base text-[#0F4C5C]">Jadwal Mingguan Kelas {kelas}</h3>
             {kelas === "A" && (
               <div className="flex gap-2">
                 {["A Kecil", "A Besar"].map((sub) => (
                   <button
                     key={sub}
+                    type="button"
                     onClick={() => setSubKelasJadwal(sub)}
-                    className={`px-3 py-1.5 text-xs font-bold rounded-lg ${
-                      subKelasJadwal === sub ? "bg-[#0F5132] text-white" : "bg-slate-100 text-slate-700"
+                    className={`px-3.5 py-1.5 text-xs font-bold rounded-full border ${
+                      subKelasJadwal === sub ? "bg-[#0F5132] text-white border-[#0F5132]" : "bg-slate-50 text-slate-700 border-slate-200"
                     }`}
                   >
                     {sub}
@@ -884,8 +890,8 @@ export default function RuangKelasWorkspace({
                 (j: any) => j.kelas === kelas && j.subKelas === (kelas === "A" ? subKelasJadwal : "UMUM") && j.hari === hari
               );
               return (
-                <div key={hari} className="flex items-center justify-between p-3 rounded-xl border bg-slate-50 gap-2">
-                  <span className="font-bold text-xs sm:text-sm text-slate-800">{hari}</span>
+                <div key={hari} className="flex items-center justify-between p-3.5 rounded-2xl border border-slate-200 bg-slate-50 gap-2">
+                  <span className="font-extrabold text-xs sm:text-sm text-slate-800">{hari}</span>
                   <select
                     value={current?.materi || (kelas === "C" ? "Hafalan Al-Quran" : "Iqra")}
                     onChange={async (e) => {
@@ -897,8 +903,9 @@ export default function RuangKelasWorkspace({
                         }),
                       });
                       onRefresh();
+                      notify(`Jadwal ${hari} diperbarui.`, "success");
                     }}
-                    className="px-3 py-1.5 text-xs font-bold rounded-lg border bg-white text-[#0F5132]"
+                    className="app-select px-3 py-2 text-xs font-bold rounded-xl border border-slate-200 text-[#0F5132]"
                   >
                     {MATERI_JADWAL.map((m) => <option key={m} value={m}>{m}</option>)}
                   </select>
@@ -909,84 +916,110 @@ export default function RuangKelasWorkspace({
         </div>
       )}
 
-      {/* DATA SANTRI */}
+      {/* DATA SANTRI — BOX ROUNDED (bukan tabel Excel) */}
       {subMenu === "santri" && (
-        <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 space-y-4`}>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <h3 className="font-bold text-sm sm:text-base text-[#0F4C5C]">Impor & Data Santri Kelas {kelas}</h3>
-            <button type="button" onClick={downloadTemplateExcel} className="px-4 py-2 text-xs font-bold rounded-lg bg-[#D4AF37] text-slate-900 w-full sm:w-auto">
-              ⬇ Download Template Excel Kelas {kelas}
-            </button>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            <div className="p-3.5 rounded-xl border bg-slate-50 space-y-2">
-              <p className="text-xs font-bold text-slate-700">1. Upload File Excel (.xlsx / .csv)</p>
-              <input type="file" accept=".xlsx,.xls,.csv" disabled={importing} onChange={handleUploadExcel} className="text-xs w-full bg-white p-2 rounded border" />
+        <div className="space-y-4">
+          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 className="font-extrabold text-sm sm:text-base text-[#0F4C5C]">Impor Data Santri Kelas {kelas}</h3>
+              <button type="button" onClick={downloadTemplateExcel} className="px-4 py-2 text-xs font-bold rounded-xl bg-[#D4AF37] text-slate-950 w-full sm:w-auto">
+                ⬇ Template Excel Kelas {kelas}
+              </button>
             </div>
-            <div className="p-3.5 rounded-xl border bg-slate-50 space-y-2">
-              <p className="text-xs font-bold text-slate-700">2. Impor via Link Google Sheets</p>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input type="text" placeholder="https://docs.google.com/spreadsheets/d/..." value={sheetUrl} onChange={(e) => setSheetUrl(e.target.value)} className="text-xs flex-1 p-2 rounded border bg-white" />
-                <button type="button" disabled={importing} onClick={handleImportSheet} className="px-3 py-2 text-xs font-bold rounded bg-[#0F4C5C] text-white">Impor</button>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
+                <p className="text-xs font-bold text-slate-700">1. Upload File Excel (.xlsx / .csv)</p>
+                <input type="file" accept=".xlsx,.xls,.csv" disabled={importing} onChange={handleUploadExcel} className="text-xs w-full bg-white p-2 rounded-xl border border-slate-200" />
+              </div>
+              <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
+                <p className="text-xs font-bold text-slate-700">2. Impor dari Google Sheets</p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input type="text" placeholder="Link Google Sheets..." value={sheetUrl} onChange={(e) => setSheetUrl(e.target.value)} className="app-input text-xs flex-1 px-3 py-2 rounded-xl border border-slate-200 bg-white" />
+                  <button type="button" disabled={importing} onClick={handleImportSheet} className="px-4 py-2 text-xs font-bold rounded-xl bg-[#0F4C5C] text-white">Impor</button>
+                </div>
               </div>
             </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left border whitespace-nowrap">
-              <thead className="bg-slate-100">
-                <tr>
-                  <th className="p-2.5 border">NIS</th>
-                  <th className="p-2.5 border">Nama Santri</th>
-                  <th className="p-2.5 border">Rombel</th>
-                  <th className="p-2.5 border">Orangtua</th>
-                  <th className="p-2.5 border">Username Ortu</th>
-                </tr>
-              </thead>
-              <tbody>
-                {santriKelas.map((s: any) => {
-                  const akun = (data?.ortu || []).find((o: any) => o.santriId === s.id);
-                  return (
-                    <tr key={s.id}>
-                      <td className="p-2.5 border">{s.nis}</td>
-                      <td className="p-2.5 border font-bold">{s.nama}</td>
-                      <td className="p-2.5 border">{s.subKelas}</td>
-                      <td className="p-2.5 border">{s.namaOrtu}</td>
-                      <td className="p-2.5 border font-mono text-[#0F5132]">{akun?.username || "-"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {santriKelas.map((s: any) => {
+              const akun = (data?.ortu || []).find((o: any) => o.santriId === s.id);
+              const lunas = s.statusInfaqBulanIni === "LUNAS";
+              return (
+                <div key={s.id} className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600">{s.nis}</span>
+                      <h4 className="text-sm font-extrabold text-slate-900 mt-1 truncate">{s.nama}</h4>
+                      <p className="text-[11px] text-slate-500">{s.subKelas} • Wali: {s.namaOrtu}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleInfaqQuick(s)}
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0 transition ${
+                        lunas ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      {lunas ? "Infaq Lunas" : "Belum Lunas"}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                    <span className="font-mono text-[#0F5132] bg-emerald-50 px-2 py-0.5 rounded-lg">
+                      ID: {akun?.username || "-"}
+                    </span>
+                    <span className="text-slate-500">WA: {s.noWaOrtu || "Belum daftar"}</span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
 
       {/* DOKUMENTASI */}
       {subMenu === "dokumentasi" && (
-        <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 space-y-3.5`}>
-          <h3 className="font-bold text-sm sm:text-base text-[#0F4C5C]">Dokumentasi Kegiatan & Pengumuman Kelas {kelas}</h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <input type="text" placeholder="Judul Kegiatan..." value={dokJudul} onChange={(e) => setDokJudul(e.target.value)} className="p-2.5 text-sm border rounded-xl" />
-            <input type="text" placeholder="Link Foto / Google Drive (Opsional)..." value={dokUrl} onChange={(e) => setDokUrl(e.target.value)} className="p-2.5 text-sm border rounded-xl" />
-            <button
-              type="button"
-              onClick={async () => {
-                if (!dokJudul) return;
-                await fetch("/api/sim", {
-                  method: "POST", headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    action: "SAVE_DOKUMENTASI",
-                    payload: { tanggal, kelas, judul: dokJudul, deskripsi: dokDesk, fotoUrl: normalizeDriveImageUrl(dokUrl) },
-                  }),
-                });
-                setDokJudul(""); setDokDesk(""); setDokUrl(""); onRefresh();
-              }}
-              className="px-4 py-2.5 text-xs sm:text-sm font-bold rounded-xl bg-[#0F5132] text-white"
-            >
+        <div className="space-y-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!dokJudul.trim()) return;
+              await fetch("/api/sim", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  action: "SAVE_DOKUMENTASI",
+                  payload: { tanggal, kelas, judul: dokJudul, deskripsi: dokDesk, fotoUrl: normalizeDriveImageUrl(dokUrl) },
+                }),
+              });
+              setDokJudul(""); setDokDesk(""); setDokUrl(""); onRefresh();
+              notify(`Dokumentasi dipublikasikan ke Kelas ${kelas}.`, "success");
+            }}
+            className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3"
+          >
+            <h3 className="font-extrabold text-sm sm:text-base text-[#0F4C5C]">Dokumentasi &amp; Info Proses Belajar Kelas {kelas}</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <input required type="text" placeholder="Judul kegiatan..." value={dokJudul} onChange={(e) => setDokJudul(e.target.value)} className="app-input px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl" />
+              <input type="text" placeholder="Link Foto / Google Drive (Opsional)..." value={dokUrl} onChange={(e) => setDokUrl(e.target.value)} className="app-input px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl" />
+            </div>
+            <textarea placeholder="Deskripsi kegiatan atau pesan untuk wali santri..." value={dokDesk} onChange={(e) => setDokDesk(e.target.value)} className="app-input w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl" rows={3} />
+            <button type="submit" className="w-full sm:w-auto px-5 py-2.5 text-xs sm:text-sm font-bold rounded-xl bg-[#0F5132] text-white shadow">
               Publikasikan ke Kelas {kelas}
             </button>
-          </div>
-          <textarea placeholder="Deskripsi kegiatan atau pengumuman khusus wali santri..." value={dokDesk} onChange={(e) => setDokDesk(e.target.value)} className="w-full p-2.5 text-sm border rounded-xl" rows={3} />
+          </form>
+
+          {dokKelas.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {dokKelas.map((d: any) => (
+                <div key={d.id} className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2">
+                  {d.fotoUrl && (
+                    <img src={normalizeDriveImageUrl(d.fotoUrl)} alt={d.judul} className="w-full h-40 object-cover rounded-xl" />
+                  )}
+                  <p className="text-[11px] font-bold text-slate-400">{d.tanggal}</p>
+                  <h4 className="text-sm font-extrabold text-[#0F4C5C]">{d.judul}</h4>
+                  {d.deskripsi && <p className="text-xs text-slate-600 leading-relaxed">{d.deskripsi}</p>}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

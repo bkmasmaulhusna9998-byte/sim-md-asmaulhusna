@@ -14,12 +14,24 @@ import {
   aduanSaran,
   sarprasMadrasah,
   infoKbm,
+  acaraPhbi,
+  dokumenSop,
+  pendaftaranSantri,
 } from "@/db/schema";
-import { eq, desc, and } from "drizzle-orm";
+import { eq, desc, and, asc } from "drizzle-orm";
+import { formatWaNumber } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
 
 let tablesInitialized = false;
+
+async function safeAlter(sql: string) {
+  try {
+    await client.execute(sql);
+  } catch {
+    // Kolom sudah ada — abaikan dengan aman
+  }
+}
 
 async function initTablesIfNeeded() {
   if (tablesInitialized) return;
@@ -28,6 +40,7 @@ async function initTablesIfNeeded() {
       id INTEGER PRIMARY KEY,
       nama_madrasah TEXT DEFAULT 'MADRASAH ASMAUL HUSNA',
       sub_judul TEXT DEFAULT 'Yayasan Pendidikan & Sosial Asmaul Husna',
+      alamat TEXT DEFAULT 'Kompleks Masjid Asmaul Husna, Subang, Jawa Barat',
       logo_url TEXT DEFAULT '',
       warna_utama TEXT DEFAULT '#0F5132',
       warna_aksen TEXT DEFAULT '#D4AF37',
@@ -39,7 +52,12 @@ async function initTablesIfNeeded() {
       latar_kelas_b TEXT DEFAULT 'tema-biru-emas',
       latar_kelas_c TEXT DEFAULT 'tema-emerald-klasik',
       link_sim_masjid TEXT DEFAULT '#promosi-masjid',
-      teks_promosi_masjid TEXT DEFAULT 'Mari Dukung Program Pembangunan & Kemakmuran Masjid Asmaul Husna'
+      teks_promosi_masjid TEXT DEFAULT 'Mari Dukung Program Pembangunan & Kemakmuran Masjid Asmaul Husna',
+      nama_masjid TEXT DEFAULT 'Masjid Asmaul Husna',
+      bank_masjid TEXT DEFAULT '',
+      no_rek_masjid TEXT DEFAULT '',
+      atas_nama_masjid TEXT DEFAULT 'DKM Masjid Asmaul Husna',
+      qris_masjid_url TEXT DEFAULT ''
     )`,
     `CREATE TABLE IF NOT EXISTS akun_staff (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -49,7 +67,7 @@ async function initTablesIfNeeded() {
       wali_kelas TEXT DEFAULT '',
       username TEXT NOT NULL UNIQUE,
       password TEXT NOT NULL,
-      hak_akses_menu TEXT DEFAULT '["1","2","3","4","5","6","7","8"]',
+      hak_akses_menu TEXT DEFAULT '["1","2","3","4","5","6","7","8","9","10"]',
       nama_bank TEXT DEFAULT '',
       no_rekening TEXT DEFAULT '',
       atas_nama TEXT DEFAULT '',
@@ -65,6 +83,7 @@ async function initTablesIfNeeded() {
       nama_ortu TEXT NOT NULL,
       no_wa_ortu TEXT DEFAULT '',
       status_infaq_bulan_ini TEXT DEFAULT 'BELUM',
+      terakhir_alert_infaq TEXT DEFAULT '',
       total_poin INTEGER DEFAULT 0,
       total_hadir INTEGER DEFAULT 0
     )`,
@@ -128,7 +147,10 @@ async function initTablesIfNeeded() {
       nomor_admin_wa TEXT DEFAULT '',
       id_grup_ortu_guru TEXT DEFAULT '',
       id_grup_guru TEXT DEFAULT '',
-      id_grup_santri_rohis TEXT DEFAULT ''
+      id_grup_santri_rohis TEXT DEFAULT '',
+      auto_alert_infaq INTEGER DEFAULT 1,
+      notif_daftar_baru INTEGER DEFAULT 1,
+      template_alert_infaq TEXT DEFAULT ''
     )`,
     `CREATE TABLE IF NOT EXISTS pengumuman_wa (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -160,11 +182,68 @@ async function initTablesIfNeeded() {
       status_kbm TEXT DEFAULT 'AKTIF - KBM BERJALAN NORMAL',
       jam_belajar TEXT DEFAULT '15.30 - 17.30 WIB',
       catatan_hari_ini TEXT DEFAULT 'Mohon kehadiran santri 10 menit sebelum sholat Ashar berjamaah.'
-    )`
+    )`,
+    `CREATE TABLE IF NOT EXISTS acara_phbi (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      judul TEXT NOT NULL,
+      kategori TEXT DEFAULT 'PHBI',
+      tanggal TEXT DEFAULT '',
+      deskripsi TEXT DEFAULT '',
+      nominal_saran INTEGER DEFAULT 25000,
+      nama_bank TEXT DEFAULT '',
+      no_rekening TEXT DEFAULT '',
+      atas_nama TEXT DEFAULT 'Panitia PHBI Masjid Asmaul Husna',
+      qris_url TEXT DEFAULT '',
+      poster_url TEXT DEFAULT '/posters/phbi-maulid-nabi.png',
+      status_aktif TEXT DEFAULT 'AKTIF',
+      tampil_di_banner INTEGER DEFAULT 1
+    )`,
+    `CREATE TABLE IF NOT EXISTS dokumen_sop (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      judul TEXT NOT NULL,
+      kategori TEXT DEFAULT 'Tata Tertib',
+      isi TEXT NOT NULL,
+      urutan INTEGER DEFAULT 1,
+      status_publish TEXT DEFAULT 'PUBLISHED',
+      updated_at TEXT DEFAULT ''
+    )`,
+    `CREATE TABLE IF NOT EXISTS pendaftaran_santri (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kode_daftar TEXT NOT NULL UNIQUE,
+      tanggal_daftar TEXT NOT NULL,
+      nama_ortu TEXT NOT NULL,
+      alamat TEXT NOT NULL,
+      no_wa_ortu TEXT NOT NULL,
+      nama_anak TEXT NOT NULL,
+      usia TEXT DEFAULT '',
+      sekolah_kelas TEXT DEFAULT '',
+      target_kelas TEXT NOT NULL,
+      terakhir_ngaji TEXT DEFAULT '',
+      hafalan_saat_ini TEXT DEFAULT '',
+      status_persetujuan INTEGER DEFAULT 1,
+      status_terima TEXT DEFAULT 'MENUNGGU',
+      catatan TEXT DEFAULT ''
+    )`,
   ];
+
   for (const sql of statements) {
     await client.execute(sql);
   }
+
+  // Migrasi aman untuk database Turso versi lama (v2.x)
+  await safeAlter("ALTER TABLE pengaturan_sim ADD COLUMN alamat TEXT DEFAULT 'Kompleks Masjid Asmaul Husna, Subang, Jawa Barat'");
+  await safeAlter("ALTER TABLE pengaturan_sim ADD COLUMN nama_masjid TEXT DEFAULT 'Masjid Asmaul Husna'");
+  await safeAlter("ALTER TABLE pengaturan_sim ADD COLUMN bank_masjid TEXT DEFAULT ''");
+  await safeAlter("ALTER TABLE pengaturan_sim ADD COLUMN no_rek_masjid TEXT DEFAULT ''");
+  await safeAlter("ALTER TABLE pengaturan_sim ADD COLUMN atas_nama_masjid TEXT DEFAULT 'DKM Masjid Asmaul Husna'");
+  await safeAlter("ALTER TABLE pengaturan_sim ADD COLUMN qris_masjid_url TEXT DEFAULT ''");
+
+  await safeAlter("ALTER TABLE data_santri ADD COLUMN terakhir_alert_infaq TEXT DEFAULT ''");
+
+  await safeAlter("ALTER TABLE pengaturan_bot_wa ADD COLUMN auto_alert_infaq INTEGER DEFAULT 1");
+  await safeAlter("ALTER TABLE pengaturan_bot_wa ADD COLUMN notif_daftar_baru INTEGER DEFAULT 1");
+  await safeAlter("ALTER TABLE pengaturan_bot_wa ADD COLUMN template_alert_infaq TEXT DEFAULT ''");
+
   tablesInitialized = true;
 }
 
@@ -172,10 +251,124 @@ async function ensureSeedData() {
   await initTablesIfNeeded();
   const existingSim = await db.select().from(pengaturanSim).limit(1);
   if (existingSim.length === 0) await db.insert(pengaturanSim).values({ id: 1 });
+
   const existingKbm = await db.select().from(infoKbm).limit(1);
   if (existingKbm.length === 0) await db.insert(infoKbm).values({ id: 1 });
+
   const existingWa = await db.select().from(pengaturanBotWa).limit(1);
   if (existingWa.length === 0) await db.insert(pengaturanBotWa).values({ id: 1 });
+
+  const existingPhbi = await db.select().from(acaraPhbi).limit(1);
+  if (existingPhbi.length === 0) {
+    await db.insert(acaraPhbi).values([
+      {
+        judul: "Maulid Nabi Muhammad SAW",
+        kategori: "PHBI",
+        tanggal: "Segera Diumumkan",
+        deskripsi: "Peringatan Maulid Nabi Muhammad SAW bersama santri, wali santri, dan jamaah Masjid Asmaul Husna. Infaq kegiatan disalurkan melalui QRIS resmi.",
+        nominalSaran: 25000,
+        namaBank: "",
+        noRekening: "",
+        atasNama: "Panitia PHBI Masjid Asmaul Husna",
+        qrisUrl: "",
+        posterUrl: "/posters/phbi-maulid-nabi.png",
+        statusAktif: "AKTIF",
+        tampilDiBanner: 1,
+      },
+      {
+        judul: "Isra' Mi'raj Nabi Muhammad SAW",
+        kategori: "PHBI",
+        tanggal: "Segera Diumumkan",
+        deskripsi: "Refleksi ibadah sholat, tausiyah pendidikan akhlak, dan penampilan hafalan santri di Masjid Asmaul Husna.",
+        nominalSaran: 25000,
+        namaBank: "",
+        noRekening: "",
+        atasNama: "Panitia PHBI Masjid Asmaul Husna",
+        qrisUrl: "",
+        posterUrl: "/posters/phbi-isra-miraj.png",
+        statusAktif: "AKTIF",
+        tampilDiBanner: 1,
+      },
+      {
+        judul: "Ramadhan Berkah & Santunan Yatim",
+        kategori: "Program Masjid",
+        tanggal: "Bulan Ramadhan",
+        deskripsi: "Program tadarus santri, kajian menjelang berbuka, buka bersama, serta santunan yatim & dhuafa Masjid Asmaul Husna.",
+        nominalSaran: 50000,
+        namaBank: "",
+        noRekening: "",
+        atasNama: "DKM Masjid Asmaul Husna",
+        qrisUrl: "",
+        posterUrl: "/posters/phbi-ramadhan.png",
+        statusAktif: "AKTIF",
+        tampilDiBanner: 1,
+      },
+    ]);
+  }
+
+  const existingSop = await db.select().from(dokumenSop).limit(1);
+  if (existingSop.length === 0) {
+    const today = new Date().toISOString().slice(0, 10);
+    await db.insert(dokumenSop).values([
+      {
+        judul: "Tata Tertib & Adab Santri",
+        kategori: "Tata Tertib",
+        isi: "1. Santri hadir dengan berpakaian muslim/muslimah yang rapi, bersih, dan sopan.\n2. Membawa buku Iqra / Al-Qur'an, buku catatan, dan alat tulis masing-masing.\n3. Menjaga adab selama berada di area Masjid & Madrasah Asmaul Husna: tidak berlari, tidak berteriak, dan menghormati guru serta teman.\n4. Mengikuti sholat berjamaah dengan tertib dan menjaga kebersihan tempat wudhu maupun ruang belajar.",
+        urutan: 1,
+        statusPublish: "PUBLISHED",
+        updatedAt: today,
+      },
+      {
+        judul: "SOP Kehadiran, Izin & Penjemputan",
+        kategori: "Kehadiran & Penjemputan",
+        isi: "1. Santri hadir minimal 10 menit sebelum kegiatan KBM / sholat berjamaah dimulai.\n2. Apabila berhalangan hadir (sakit atau izin), orangtua/wali dimohon mengabari wali kelas atau pengurus sebelum jam belajar.\n3. Penjemputan santri dilakukan tepat waktu di area halaman madrasah oleh orangtua/wali yang dikenal.\n4. Kehadiran dan capaian harian dapat dipantau langsung melalui Portal Wali Santri.",
+        urutan: 2,
+        statusPublish: "PUBLISHED",
+        updatedAt: today,
+      },
+      {
+        judul: "SOP Infaq Syahriah, Masjid & PHBI",
+        kategori: "Infaq & PHBI",
+        isi: "1. Infaq syahriah bulanan digunakan untuk mendukung kelancaran operasional pendidikan dan fasilitas belajar santri.\n2. Pembayaran dapat dilakukan melalui rekening/QRIS resmi wali kelas masing-masing sesuai informasi di Portal Wali Santri.\n3. Infaq kemakmuran Masjid Asmaul Husna dan kegiatan PHBI bersifat terpisah dan tersedia pada menu Infaq & PHBI.\n4. Pengingat infaq akan dikirimkan secara sopan melalui WhatsApp apabila infaq bulan berjalan belum tercatat.",
+        urutan: 3,
+        statusPublish: "PUBLISHED",
+        updatedAt: today,
+      },
+    ]);
+  }
+}
+
+async function sendWhatsAppMessage(cfg: any, target: string, message: string): Promise<boolean> {
+  if (!cfg?.apiToken || !target) return false;
+  const provider = (cfg.provider || "fonnte").toLowerCase();
+  const apiUrl = (cfg.apiUrl || "https://api.fonnte.com/send").trim();
+  const token = cfg.apiToken.trim();
+
+  try {
+    if (provider === "wablas") {
+      const res = await fetch(apiUrl, {
+        method: "POST",
+        headers: {
+          Authorization: token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ phone: target, message }),
+      });
+      return res.ok;
+    }
+    // Default: Fonnte / Generic JSON API
+    const res = await fetch(apiUrl, {
+      method: "POST",
+      headers: {
+        Authorization: token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ target, message }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export async function GET() {
@@ -183,7 +376,7 @@ export async function GET() {
     await ensureSeedData();
     const [
       sim, staff, santri, ortu, jadwal, presensi, poinB, dok,
-      waConfig, pengumuman, aduan, sarpras, kbm,
+      waConfig, pengumuman, aduan, sarpras, kbm, phbi, sop, pendaftaran,
     ] = await Promise.all([
       db.select().from(pengaturanSim).limit(1),
       db.select().from(akunStaff),
@@ -192,20 +385,35 @@ export async function GET() {
       db.select().from(jadwalKelas),
       db.select().from(presensiCapaian).orderBy(desc(presensiCapaian.id)).limit(500),
       db.select().from(logPoinKelasB).orderBy(desc(logPoinKelasB.id)).limit(300),
-      db.select().from(dokumentasiKelas).orderBy(desc(dokumentasiKelas.id)).limit(30),
+      db.select().from(dokumentasiKelas).orderBy(desc(dokumentasiKelas.id)).limit(50),
       db.select().from(pengaturanBotWa).limit(1),
-      db.select().from(pengumumanWa).orderBy(desc(pengumumanWa.id)).limit(30),
+      db.select().from(pengumumanWa).orderBy(desc(pengumumanWa.id)).limit(50),
       db.select().from(aduanSaran).orderBy(desc(aduanSaran.id)).limit(100),
       db.select().from(sarprasMadrasah),
       db.select().from(infoKbm).limit(1),
+      db.select().from(acaraPhbi).orderBy(asc(acaraPhbi.id)),
+      db.select().from(dokumenSop).orderBy(asc(dokumenSop.urutan), asc(dokumenSop.id)),
+      db.select().from(pendaftaranSantri).orderBy(desc(pendaftaranSantri.id)).limit(200),
     ]);
 
     return NextResponse.json({
       ok: true,
       sim: sim[0],
       staff: staff.map(({ password, ...rest }) => rest),
-      santri, ortu, jadwal, presensi, poinB, dok,
-      waConfig: waConfig[0], pengumuman, aduan, sarpras, kbm: kbm[0],
+      santri,
+      ortu,
+      jadwal,
+      presensi,
+      poinB,
+      dok,
+      waConfig: waConfig[0],
+      pengumuman,
+      aduan,
+      sarpras,
+      kbm: kbm[0],
+      phbi,
+      sop,
+      pendaftaran,
     });
   } catch (err: any) {
     return NextResponse.json({ ok: false, error: err.message }, { status: 500 });
@@ -217,46 +425,408 @@ export async function POST(req: NextRequest) {
     await ensureSeedData();
     const body = await req.json();
     const { action, payload } = body;
+    const todayStr = new Date().toISOString().slice(0, 10);
 
     if (action === "LOGIN_STAFF") {
+      const uname = (payload.username || "").trim();
+      const pass = payload.password || "";
       const allStaff = await db.select().from(akunStaff);
       if (allStaff.length === 0) {
-        if (payload.username === "admin" && payload.password === "asmaulhusna") {
+        if (uname === "admin" && pass === "asmaulhusna") {
           return NextResponse.json({
             ok: true,
             user: {
               id: 0, idTugas: "MASTER-DEFAULT", nama: "Master Admin Awal",
               role: "DEVELOPER", waliKelas: "", username: "admin",
-              hakAksesMenu: '["1","2","3","4","5","6","7","8"]',
+              hakAksesMenu: '["1","2","3","4","5","6","7","8","9","10"]',
               namaBank: "", noRekening: "", atasNama: "", nominalInfaq: 50000, qrisUrl: "",
             },
           });
         }
         return NextResponse.json({ ok: false, error: "Username atau password salah." }, { status: 401 });
       }
-      const found = allStaff.find((s) => s.username === payload.username && s.password === payload.password);
+      const found = allStaff.find((s) => s.username.trim() === uname && s.password === pass);
       if (!found) return NextResponse.json({ ok: false, error: "Akun tidak ditemukan atau password salah." }, { status: 401 });
       const { password, ...safeUser } = found;
       return NextResponse.json({ ok: true, user: safeUser });
     }
 
     if (action === "LOGIN_ORTU") {
-      const found = await db.select().from(akunOrangtua).where(
-        and(eq(akunOrangtua.username, payload.username), eq(akunOrangtua.password, payload.password), eq(akunOrangtua.kelas, payload.kelas))
-      ).limit(1);
-      if (found.length === 0) return NextResponse.json({ ok: false, error: "Username/Password Orangtua atau Kelas tidak sesuai." }, { status: 401 });
-      return NextResponse.json({ ok: true, ortu: found[0] });
+      const uname = (payload.username || "").trim();
+      const pass = payload.password || "";
+      const allOrtu = await db.select().from(akunOrangtua);
+      const found = allOrtu.find((o) => o.username.trim() === uname && o.password === pass && o.kelas === payload.kelas);
+      if (!found) {
+        return NextResponse.json({ ok: false, error: "Username, password, atau pilihan kelas belum sesuai." }, { status: 401 });
+      }
+      return NextResponse.json({ ok: true, ortu: found });
+    }
+
+    if (action === "AKTIVASI_ORTU_WA") {
+      const kelas = (payload.kelas || "").trim();
+      const namaAnak = (payload.namaAnak || "").trim().toLowerCase();
+      const verifikasi = (payload.verifikasi || "").trim().toLowerCase();
+      const noWaRaw = (payload.noWaOrtu || "").trim();
+      const noWa = formatWaNumber(noWaRaw);
+
+      if (!kelas || !namaAnak || !noWa || noWa.length < 10) {
+        return NextResponse.json({ ok: false, error: "Lengkapi kelas, nama anak, dan nomor WhatsApp aktif." }, { status: 400 });
+      }
+
+      const santriList = await db.select().from(dataSantri).where(eq(dataSantri.kelas, kelas));
+      const matched = santriList.find((s) => {
+        const namaOk = s.nama.trim().toLowerCase() === namaAnak || s.nama.trim().toLowerCase().includes(namaAnak);
+        if (!namaOk) return false;
+        if (!verifikasi) return true;
+        return (
+          s.nis.trim().toLowerCase() === verifikasi ||
+          s.namaOrtu.trim().toLowerCase().includes(verifikasi) ||
+          formatWaNumber(s.noWaOrtu || "") === formatWaNumber(verifikasi)
+        );
+      });
+
+      if (!matched) {
+        return NextResponse.json({
+          ok: false,
+          error: "Data santri belum ditemukan di kelas tersebut. Pastikan ejaan nama anak/NIS sesuai data madrasah.",
+        }, { status: 404 });
+      }
+
+      // Cegah pengambilalihan akun jika sudah terdaftar dengan WA berbeda (harus verifikasi NIS atau reset lewat admin)
+      const existingWa = formatWaNumber(matched.noWaOrtu || "");
+      if (existingWa && existingWa !== noWa && (!verifikasi || matched.nis.trim().toLowerCase() !== verifikasi)) {
+        return NextResponse.json({
+          ok: false,
+          error: "Santri ini sudah diaktivasi dengan nomor WA lain. Masukkan NIS yang benar atau hubungi wali kelas.",
+        }, { status: 403 });
+      }
+
+      await db.update(dataSantri).set({ noWaOrtu: noWa }).where(eq(dataSantri.id, matched.id));
+
+      let ortuRows = await db.select().from(akunOrangtua).where(eq(akunOrangtua.santriId, matched.id)).limit(1);
+      if (ortuRows.length === 0) {
+        const baseUser = (matched.nama.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12) || "santri") + matched.id;
+        ortuRows = await db.insert(akunOrangtua).values({
+          santriId: matched.id,
+          kelas: matched.kelas,
+          username: baseUser,
+          password: "123456",
+        }).returning();
+      }
+
+      const akun = ortuRows[0];
+      const cfg = (await db.select().from(pengaturanBotWa).limit(1))[0];
+      const pesanWa = `*AKTIVASI SIM MADRASAH ASMAUL HUSNA*\n\nAssalamu'alaikum Wr. Wb.\nAkun Portal Wali Santri untuk ananda *${matched.nama}* (Kelas ${matched.kelas}) telah aktif.\n\nUsername: *${akun.username}*\nPassword: *${akun.password}*\n\nSilakan masuk melalui Portal Wali Santri untuk memantau proses belajar, capaian, kehadiran, dan infaq ananda. _Harap segera ganti atau jaga kerahasiaan akun Anda._`;
+      const waSent = await sendWhatsAppMessage(cfg, noWa, pesanWa);
+
+      if (waSent) {
+        await db.insert(pengumumanWa).values({
+          tanggal: todayStr,
+          pengirim: "Sistem Aktivasi SIM",
+          sumber: "AKTIVASI_ORTU",
+          targetGrup: `WA ${noWa}`,
+          judul: `Aktivasi Akun: ${matched.nama}`,
+          isiPesan: `Kredensial portal wali santri dikirim ke ${noWa}.`,
+          statusKirim: "TERKIRIM",
+        });
+      }
+
+      return NextResponse.json({
+        ok: true,
+        santriNama: matched.nama,
+        kelas: matched.kelas,
+        username: akun.username,
+        password: akun.password,
+        noWaOrtu: noWa,
+        waSent,
+      });
     }
 
     if (action === "SAVE_DESAIN") {
       await db.update(pengaturanSim).set({
-        namaMadrasah: payload.namaMadrasah, subJudul: payload.subJudul, logoUrl: payload.logoUrl,
-        warnaUtama: payload.warnaUtama, warnaAksen: payload.warnaAksen, warnaKetiga: payload.warnaKetiga,
-        fontFamily: payload.fontFamily, borderRadius: payload.borderRadius, latarUmum: payload.latarUmum,
-        latarKelasA: payload.latarKelasA, latarKelasB: payload.latarKelasB, latarKelasC: payload.latarKelasC,
-        linkSimMasjid: payload.linkSimMasjid, teksPromosiMasjid: payload.teksPromosiMasjid,
+        namaMadrasah: payload.namaMadrasah,
+        subJudul: payload.subJudul,
+        alamat: payload.alamat || "",
+        logoUrl: payload.logoUrl || "",
+        warnaUtama: payload.warnaUtama,
+        warnaAksen: payload.warnaAksen,
+        warnaKetiga: payload.warnaKetiga,
+        fontFamily: payload.fontFamily,
+        borderRadius: payload.borderRadius,
+        latarUmum: payload.latarUmum,
+        latarKelasA: payload.latarKelasA,
+        latarKelasB: payload.latarKelasB,
+        latarKelasC: payload.latarKelasC,
+        linkSimMasjid: payload.linkSimMasjid,
+        teksPromosiMasjid: payload.teksPromosiMasjid,
       }).where(eq(pengaturanSim.id, 1));
       return NextResponse.json({ ok: true });
+    }
+
+    if (action === "SAVE_INFAQ_MASJID") {
+      await db.update(pengaturanSim).set({
+        namaMasjid: payload.namaMasjid || "Masjid Asmaul Husna",
+        bankMasjid: payload.bankMasjid || "",
+        noRekMasjid: payload.noRekMasjid || "",
+        atasNamaMasjid: payload.atasNamaMasjid || "DKM Masjid Asmaul Husna",
+        qrisMasjidUrl: payload.qrisMasjidUrl || "",
+      }).where(eq(pengaturanSim.id, 1));
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "SAVE_PHBI") {
+      const fields = {
+        judul: (payload.judul || "").trim(),
+        kategori: payload.kategori || "PHBI",
+        tanggal: payload.tanggal || "",
+        deskripsi: payload.deskripsi || "",
+        nominalSaran: Number(payload.nominalSaran || 0),
+        namaBank: payload.namaBank || "",
+        noRekening: payload.noRekening || "",
+        atasNama: payload.atasNama || "Panitia PHBI Masjid Asmaul Husna",
+        qrisUrl: payload.qrisUrl || "",
+        posterUrl: payload.posterUrl || "/posters/phbi-maulid-nabi.png",
+        statusAktif: payload.statusAktif || "AKTIF",
+        tampilDiBanner: payload.tampilDiBanner ? 1 : 0,
+      };
+      if (!fields.judul) return NextResponse.json({ ok: false, error: "Judul acara PHBI wajib diisi." }, { status: 400 });
+      if (payload.id) {
+        await db.update(acaraPhbi).set(fields).where(eq(acaraPhbi.id, payload.id));
+      } else {
+        await db.insert(acaraPhbi).values(fields);
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "DELETE_PHBI") {
+      await db.delete(acaraPhbi).where(eq(acaraPhbi.id, payload.id));
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "SAVE_SOP") {
+      const fields = {
+        judul: (payload.judul || "").trim(),
+        kategori: payload.kategori || "Tata Tertib",
+        isi: (payload.isi || "").trim(),
+        urutan: Number(payload.urutan || 1),
+        statusPublish: payload.statusPublish || "PUBLISHED",
+        updatedAt: todayStr,
+      };
+      if (!fields.judul || !fields.isi) {
+        return NextResponse.json({ ok: false, error: "Judul dan isi SOP wajib diisi." }, { status: 400 });
+      }
+      if (payload.id) {
+        await db.update(dokumenSop).set(fields).where(eq(dokumenSop.id, payload.id));
+      } else {
+        await db.insert(dokumenSop).values(fields);
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "DELETE_SOP") {
+      await db.delete(dokumenSop).where(eq(dokumenSop.id, payload.id));
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "DAFTAR_SANTRI_BARU") {
+      if (!payload.setujuPeraturan) {
+        return NextResponse.json({ ok: false, error: "Orangtua wajib membaca dan menyetujui peraturan madrasah terlebih dahulu." }, { status: 400 });
+      }
+      const requiredFields = [
+        ["namaOrtu", "Nama Orangtua"],
+        ["alamat", "Alamat"],
+        ["noWaOrtu", "Nomor WhatsApp"],
+        ["namaAnak", "Nama Anak"],
+        ["targetKelas", "Pilihan Kelas"],
+      ];
+      for (const [k, label] of requiredFields) {
+        if (!payload[k] || !String(payload[k]).trim()) {
+          return NextResponse.json({ ok: false, error: `${label} wajib diisi.` }, { status: 400 });
+        }
+      }
+
+      const year = new Date().getFullYear();
+      const rand = Math.floor(1000 + Math.random() * 9000);
+      const kodeDaftar = `REG-${year}-${rand}`;
+      const noWa = formatWaNumber(payload.noWaOrtu);
+
+      const inserted = await db.insert(pendaftaranSantri).values({
+        kodeDaftar,
+        tanggalDaftar: todayStr,
+        namaOrtu: String(payload.namaOrtu).trim(),
+        alamat: String(payload.alamat).trim(),
+        noWaOrtu: noWa,
+        namaAnak: String(payload.namaAnak).trim(),
+        usia: String(payload.usia || "").trim(),
+        sekolahKelas: String(payload.sekolahKelas || "").trim(),
+        targetKelas: String(payload.targetKelas).trim(),
+        terakhirNgaji: String(payload.terakhirNgaji || "").trim(),
+        hafalanSaatIni: String(payload.hafalanSaatIni || "").trim(),
+        statusPersetujuan: 1,
+        statusTerima: "MENUNGGU",
+        catatan: "",
+      }).returning();
+
+      const reg = inserted[0];
+      const allStaff = await db.select().from(akunStaff);
+      const waliTarget = allStaff.find((s) => s.waliKelas === reg.targetKelas);
+      const namaWali = waliTarget?.nama || `Wali Kelas ${reg.targetKelas}`;
+
+      const cfg = (await db.select().from(pengaturanBotWa).limit(1))[0];
+      let notifWaStatus = "TERSIMPAN DI SIM";
+      const notifMsg = `*PENDAFTARAN SANTRI BARU — ${kodeDaftar}*\n\nKepada Yth. *${namaWali}* (Kelas ${reg.targetKelas})\n\nCalon Santri: *${reg.namaAnak}*\nUsia / Sekolah: ${reg.usia || "-"} th / ${reg.sekolahKelas || "-"}\nTerakhir Ngaji: ${reg.terakhirNgaji || "-"}\nHafalan Saat Ini: ${reg.hafalanSaatIni || "-"}\n\nOrangtua/Wali: *${reg.namaOrtu}*\nNo. WA: ${reg.noWaOrtu}\nAlamat: ${reg.alamat}\nStatus Persetujuan: ✅ Sudah membaca & menyetujui peraturan.\n\n_Mohon ditindaklanjuti di Menu 10 (Pendaftaran Baru) SIM Madrasah Asmaul Husna._`;
+
+      if (cfg && (cfg.notifDaftarBaru ?? 1) === 1 && cfg.idGrupGuru) {
+        const sent = await sendWhatsAppMessage(cfg, cfg.idGrupGuru, notifMsg);
+        notifWaStatus = sent ? "TERKIRIM KE GRUP GURU" : "TERSIMPAN (TOKEN WA BELUM AKTIF)";
+      }
+
+      await db.insert(pengumumanWa).values({
+        tanggal: todayStr,
+        pengirim: `Pendaftaran Baru (${reg.namaOrtu})`,
+        sumber: "PENDAFTARAN_BARU",
+        targetGrup: `GURU (Wali Kelas ${reg.targetKelas}: ${namaWali})`,
+        judul: `Santri Baru: ${reg.namaAnak} (Kls ${reg.targetKelas})`,
+        isiPesan: `Kode ${kodeDaftar} — ${reg.terakhirNgaji || "-"} • Hafalan: ${reg.hafalanSaatIni || "-"} • WA: ${reg.noWaOrtu}`,
+        statusKirim: notifWaStatus,
+      });
+
+      return NextResponse.json({ ok: true, registration: reg, namaWali, notifWaStatus });
+    }
+
+    if (action === "TERIMA_PENDAFTARAN") {
+      const rows = await db.select().from(pendaftaranSantri).where(eq(pendaftaranSantri.id, payload.id)).limit(1);
+      if (rows.length === 0) return NextResponse.json({ ok: false, error: "Data pendaftaran tidak ditemukan." }, { status: 404 });
+      const reg = rows[0];
+      if (reg.statusTerima === "DITERIMA") {
+        return NextResponse.json({ ok: false, error: "Pendaftaran ini sudah diterima sebelumnya." }, { status: 400 });
+      }
+
+      const nis = `${reg.targetKelas}-${Date.now().toString().slice(-4)}`;
+      const resSantri = await db.insert(dataSantri).values({
+        nis,
+        nama: reg.namaAnak,
+        kelas: reg.targetKelas,
+        subKelas: reg.targetKelas === "A" ? (Number(reg.usia || 0) >= 7 ? "A Besar" : "A Kecil") : "Reguler",
+        namaOrtu: reg.namaOrtu,
+        noWaOrtu: reg.noWaOrtu,
+        statusInfaqBulanIni: "BELUM",
+      }).returning();
+
+      const santriBaru = resSantri[0];
+      const baseUser = (reg.namaAnak.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12) || "santri") + santriBaru.id;
+      const defaultPass = "123456";
+      await db.insert(akunOrangtua).values({
+        santriId: santriBaru.id,
+        kelas: reg.targetKelas,
+        username: baseUser,
+        password: defaultPass,
+      });
+
+      await db.update(pendaftaranSantri).set({ statusTerima: "DITERIMA", catatan: payload.catatan || "" }).where(eq(pendaftaranSantri.id, reg.id));
+
+      // Kirim info penerimaan ke WA orangtua jika bot aktif
+      const cfg = (await db.select().from(pengaturanBotWa).limit(1))[0];
+      const msg = `*ALHAMDULILLAH — PENDAFTARAN DITERIMA*\n\nAssalamu'alaikum Wr. Wb. Bapak/Ibu ${reg.namaOrtu},\nAnanda *${reg.namaAnak}* resmi diterima di *Kelas ${reg.targetKelas}* Madrasah Asmaul Husna.\n\nAkun Portal Wali Santri:\nUsername: *${baseUser}*\nPassword: *${defaultPass}*\n\nJazakumullahu Khairan.`;
+      await sendWhatsAppMessage(cfg, reg.noWaOrtu, msg);
+
+      return NextResponse.json({ ok: true, username: baseUser, password: defaultPass, nis });
+    }
+
+    if (action === "UPDATE_STATUS_PENDAFTARAN") {
+      await db.update(pendaftaranSantri).set({
+        statusTerima: payload.statusTerima,
+        catatan: payload.catatan || "",
+      }).where(eq(pendaftaranSantri.id, payload.id));
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "DELETE_PENDAFTARAN") {
+      await db.delete(pendaftaranSantri).where(eq(pendaftaranSantri.id, payload.id));
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "UPDATE_STATUS_INFAQ_SANTRI") {
+      await db.update(dataSantri).set({
+        statusInfaqBulanIni: payload.statusInfaqBulanIni,
+      }).where(eq(dataSantri.id, payload.santriId));
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "KIRIM_ALERT_INFAQ_WA") {
+      const cfg = (await db.select().from(pengaturanBotWa).limit(1))[0];
+      const allStaff = await db.select().from(akunStaff);
+      const allSantri = await db.select().from(dataSantri);
+      const targetIds: number[] = Array.isArray(payload.santriIds)
+        ? payload.santriIds
+        : payload.santriId
+        ? [payload.santriId]
+        : [];
+      const targets = targetIds.length > 0
+        ? allSantri.filter((s) => targetIds.includes(s.id) && s.statusInfaqBulanIni !== "LUNAS")
+        : allSantri.filter((s) => (!payload.kelas || s.kelas === payload.kelas) && s.statusInfaqBulanIni !== "LUNAS");
+
+      const templateDefault = "Assalamu'alaikum Wr. Wb. Bapak/Ibu {nama_ortu}, kami mengingatkan dengan lembut bahwa infaq syahriah ananda {nama_santri} (Kelas {kelas}) sebesar Rp {nominal} untuk bulan ini belum tercatat. Pembayaran dapat ditransfer ke {bank} {rekening} a.n. {atas_nama} atau melalui QRIS di SIM Madrasah Asmaul Husna. Jazakumullahu Khairan.";
+      const template = (cfg?.templateAlertInfaq || "").trim() || templateDefault;
+
+      let sentCount = 0;
+      let skippedNoWa = 0;
+      let failCount = 0;
+      const waLinks: { santriId: number; nama: string; noWa: string; url: string }[] = [];
+
+      for (const s of targets) {
+        const noWa = formatWaNumber(s.noWaOrtu || "");
+        if (!noWa || noWa.length < 10) {
+          skippedNoWa++;
+          continue;
+        }
+        const wali = allStaff.find((st) => st.waliKelas === s.kelas);
+        const nominal = Number(wali?.nominalInfaq || 50000).toLocaleString("id-ID");
+        const msg = template
+          .replace(/\{nama_ortu\}/g, s.namaOrtu || "Wali Santri")
+          .replace(/\{nama_santri\}/g, s.nama)
+          .replace(/\{kelas\}/g, s.kelas)
+          .replace(/\{nominal\}/g, nominal)
+          .replace(/\{bank\}/g, wali?.namaBank || "Bank Resmi")
+          .replace(/\{rekening\}/g, wali?.noRekening || "-")
+          .replace(/\{atas_nama\}/g, wali?.atasNama || wali?.nama || "Madrasah Asmaul Husna");
+
+        waLinks.push({
+          santriId: s.id,
+          nama: s.nama,
+          noWa,
+          url: `https://wa.me/${noWa}?text=${encodeURIComponent(msg)}`,
+        });
+
+        const okSend = await sendWhatsAppMessage(cfg, noWa, msg);
+        if (okSend) {
+          sentCount++;
+          await db.update(dataSantri).set({ terakhirAlertInfaq: todayStr }).where(eq(dataSantri.id, s.id));
+        } else {
+          failCount++;
+        }
+      }
+
+      if (sentCount > 0 || waLinks.length > 0) {
+        await db.insert(pengumumanWa).values({
+          tanggal: todayStr,
+          pengirim: payload.pengirim || "Admin / Wali Kelas",
+          sumber: "ALERT_INFAQ",
+          targetGrup: `${targets.length} Wali Santri Belum Lunas`,
+          judul: `Pengingat Infaq (${sentCount} terkirim via Bot)`,
+          isiPesan: `Total target belum lunas: ${targets.length}. Terkirim otomatis: ${sentCount}, Menunggu manual/Token WA: ${failCount}, Belum ada no WA: ${skippedNoWa}.`,
+          statusKirim: sentCount > 0 ? `TERKIRIM (${sentCount})` : "SIAP KIRIM MANUAL",
+        });
+      }
+
+      return NextResponse.json({
+        ok: true,
+        totalTarget: targets.length,
+        sentCount,
+        failCount,
+        skippedNoWa,
+        waLinks,
+      });
     }
 
     if (action === "IMPORT_SANTRI") {
@@ -270,7 +840,7 @@ export async function POST(req: NextRequest) {
           nis, nama: r.nama.trim(), kelas,
           subKelas: r.subKelas || (kelas === "A" ? "A Kecil" : "Reguler"),
           namaOrtu: (r.namaOrtu || `Wali ${r.nama}`).trim(),
-          noWaOrtu: (r.noWaOrtu || "").trim(),
+          noWaOrtu: formatWaNumber(r.noWaOrtu || ""),
         }).returning();
         const santriBaru = res[0];
         const baseUser = (r.usernameOrtu || r.nama.toLowerCase().replace(/[^a-z0-9]/g, "")) + santriBaru.id;
@@ -284,9 +854,18 @@ export async function POST(req: NextRequest) {
 
     if (action === "UPDATE_SANTRI_ORTU") {
       await db.update(dataSantri).set({
-        nama: payload.nama, subKelas: payload.subKelas, namaOrtu: payload.namaOrtu, statusInfaqBulanIni: payload.statusInfaqBulanIni,
+        nama: payload.nama,
+        subKelas: payload.subKelas,
+        namaOrtu: payload.namaOrtu,
+        noWaOrtu: formatWaNumber(payload.noWaOrtu || ""),
+        statusInfaqBulanIni: payload.statusInfaqBulanIni,
       }).where(eq(dataSantri.id, payload.santriId));
-      await db.update(akunOrangtua).set({ username: payload.username, password: payload.password }).where(eq(akunOrangtua.santriId, payload.santriId));
+      if (payload.username) {
+        await db.update(akunOrangtua).set({
+          username: payload.username.trim(),
+          password: payload.password || "123456",
+        }).where(eq(akunOrangtua.santriId, payload.santriId));
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -300,7 +879,7 @@ export async function POST(req: NextRequest) {
       if (payload.id) {
         const updateObj: any = {
           idTugas: payload.idTugas, nama: payload.nama, role: payload.role, waliKelas: payload.waliKelas || "",
-          username: payload.username, hakAksesMenu: JSON.stringify(payload.hakAksesMenu || []),
+          username: payload.username.trim(), hakAksesMenu: JSON.stringify(payload.hakAksesMenu || []),
           namaBank: payload.namaBank || "", noRekening: payload.noRekening || "", atasNama: payload.atasNama || "",
           nominalInfaq: Number(payload.nominalInfaq || 50000), qrisUrl: payload.qrisUrl || "",
         };
@@ -309,7 +888,7 @@ export async function POST(req: NextRequest) {
       } else {
         await db.insert(akunStaff).values({
           idTugas: payload.idTugas, nama: payload.nama, role: payload.role, waliKelas: payload.waliKelas || "",
-          username: payload.username, password: payload.password || "123456",
+          username: payload.username.trim(), password: payload.password || "123456",
           hakAksesMenu: JSON.stringify(payload.hakAksesMenu || ["1"]),
           namaBank: payload.namaBank || "", noRekening: payload.noRekening || "", atasNama: payload.atasNama || "",
           nominalInfaq: Number(payload.nominalInfaq || 50000), qrisUrl: payload.qrisUrl || "",
@@ -462,9 +1041,37 @@ export async function POST(req: NextRequest) {
 
     if (action === "SAVE_WA_CONFIG") {
       await db.update(pengaturanBotWa).set({
-        apiUrl: payload.apiUrl, apiToken: payload.apiToken, nomorAdminWa: payload.nomorAdminWa,
-        idGrupOrtuGuru: payload.idGrupOrtuGuru, idGrupGuru: payload.idGrupGuru, idGrupSantriRohis: payload.idGrupSantriRohis,
+        provider: payload.provider || "fonnte",
+        apiUrl: payload.apiUrl || "https://api.fonnte.com/send",
+        apiToken: payload.apiToken || "",
+        nomorAdminWa: formatWaNumber(payload.nomorAdminWa || ""),
+        idGrupOrtuGuru: payload.idGrupOrtuGuru || "",
+        idGrupGuru: payload.idGrupGuru || "",
+        idGrupSantriRohis: payload.idGrupSantriRohis || "",
+        autoAlertInfaq: payload.autoAlertInfaq ? 1 : 0,
+        notifDaftarBaru: payload.notifDaftarBaru ? 1 : 0,
+        templateAlertInfaq: payload.templateAlertInfaq || "",
       }).where(eq(pengaturanBotWa.id, 1));
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "TEST_WA_CONFIG") {
+      const cfg = (await db.select().from(pengaturanBotWa).limit(1))[0];
+      const target = formatWaNumber(cfg?.nomorAdminWa || payload.nomorAdminWa || "");
+      if (!cfg?.apiToken) {
+        return NextResponse.json({ ok: false, error: "API Token gateway WA belum diisi." }, { status: 400 });
+      }
+      if (!target) {
+        return NextResponse.json({ ok: false, error: "Nomor WA Admin Master belum diisi." }, { status: 400 });
+      }
+      const okSend = await sendWhatsAppMessage(
+        cfg,
+        target,
+        `*TEST KONEKSI BOT WA*\nAssalamu'alaikum! Bot WhatsApp SIM Madrasah Asmaul Husna sudah terhubung dengan baik (${todayStr}).`
+      );
+      if (!okSend) {
+        return NextResponse.json({ ok: false, error: "Gagal mengirim pesan tes. Cek kembali Provider, Endpoint URL, dan Token API." }, { status: 500 });
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -476,30 +1083,36 @@ export async function POST(req: NextRequest) {
       if (targets.includes("GURU") && cfg?.idGrupGuru) grupIds.push(cfg.idGrupGuru);
       if (targets.includes("SANTRI_ROHIS") && cfg?.idGrupSantriRohis) grupIds.push(cfg.idGrupSantriRohis);
       const formattedMsg = `*PENGUMUMAN RESMI MADRASAH ASMAUL HUSNA*\n*${payload.judul}*\n\n${payload.isiPesan}\n\n_Dikirim melalui SIM Madrasah Asmaul Husna_`;
-      let statusKirim = "TERSIMPAN DI SIM";
+      let sentGroups = 0;
       if (cfg?.apiToken && grupIds.length > 0) {
         for (const gid of grupIds) {
-          try {
-            await fetch(cfg.apiUrl || "https://api.fonnte.com/send", {
-              method: "POST", headers: { Authorization: cfg.apiToken, "Content-Type": "application/json" },
-              body: JSON.stringify({ target: gid, message: formattedMsg }),
-            });
-          } catch {}
+          const okSend = await sendWhatsAppMessage(cfg, gid, formattedMsg);
+          if (okSend) sentGroups++;
         }
-        statusKirim = `TERKIRIM KE ${grupIds.length} GRUP WA`;
       }
+      const statusKirim = sentGroups > 0
+        ? `TERKIRIM KE ${sentGroups}/${grupIds.length} GRUP`
+        : grupIds.length > 0
+        ? "TERSIMPAN (TOKEN BELUM AKTIF)"
+        : "TERSIMPAN DI SIM";
       await db.insert(pengumumanWa).values({
-        tanggal: new Date().toISOString().slice(0, 10), pengirim: payload.pengirim || "Admin Master",
-        sumber: "SIM", targetGrup: targets.join(", "), judul: payload.judul, isiPesan: payload.isiPesan, statusKirim,
+        tanggal: todayStr,
+        pengirim: payload.pengirim || "Admin Master",
+        sumber: "SIM",
+        targetGrup: targets.join(", "),
+        judul: payload.judul,
+        isiPesan: payload.isiPesan,
+        statusKirim,
       });
       return NextResponse.json({ ok: true, statusKirim });
     }
 
     if (action === "KIRIM_ADUAN") {
       await db.insert(aduanSaran).values({
-        tanggal: new Date().toISOString().slice(0, 10),
+        tanggal: todayStr,
         namaPengirim: payload.namaPengirim?.trim() || "Hamba Allah (Anonim)",
-        kategori: payload.kategori || "Saran", pesan: payload.pesan,
+        kategori: payload.kategori || "Saran",
+        pesan: payload.pesan,
       });
       return NextResponse.json({ ok: true });
     }

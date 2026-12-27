@@ -1,13 +1,17 @@
 export const DAFTAR_MENU_INTERNAL = [
-  { id: "1", label: "1. Ikhtisar SIM" },
-  { id: "2", label: "2. Kelas A" },
-  { id: "3", label: "3. Kelas B (Point)" },
-  { id: "4", label: "4. Kelas C" },
-  { id: "5", label: "5. Pengumuman Bot Grup WA" },
-  { id: "6", label: "6. Pengaturan Infaq" },
-  { id: "7", label: "7. Master SIM" },
-  { id: "8", label: "8. Aduan, Kritik & Saran" },
+  { id: "1", label: "1. Ikhtisar SIM", short: "Ikhtisar" },
+  { id: "2", label: "2. Kelas A", short: "Kelas A" },
+  { id: "3", label: "3. Kelas B (Point)", short: "Kelas B" },
+  { id: "4", label: "4. Kelas C", short: "Kelas C" },
+  { id: "5", label: "5. Bot & Broadcast WA", short: "Bot WA" },
+  { id: "6", label: "6. Infaq & PHBI", short: "Infaq & PHBI" },
+  { id: "7", label: "7. Master SIM", short: "Master SIM" },
+  { id: "8", label: "8. Aduan & Saran", short: "Aduan" },
+  { id: "9", label: "9. SOP & Peraturan", short: "SOP" },
+  { id: "10", label: "10. Pendaftaran Baru", short: "Pendaftaran" },
 ];
+
+export const SEMUA_ID_MENU = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
 
 export const DAFTAR_FONT = [
   "Plus Jakarta Sans",
@@ -28,11 +32,26 @@ export const PILIHAN_BENTUK = [
 ];
 
 export const TEMA_LATAR_KELAS = [
-  { id: "striping-gold-green", label: "Striping Hijau Emas Biru (Default Logo)" },
+  { id: "striping-gold-green", label: "Striping Hijau Emas Biru (Default)" },
   { id: "tema-hijau-lembut", label: "Hijau Zamrud Islami" },
   { id: "tema-biru-emas", label: "Biru Safir & Aksen Emas" },
   { id: "tema-emerald-klasik", label: "Krem Kaligrafi Klasik" },
   { id: "tema-polos-bersih", label: "Putih Bersih Minimalis" },
+];
+
+export const POSTER_PHBI_PRESET = [
+  { label: "Poster Maulid Nabi (Hijau Emas)", url: "/posters/phbi-maulid-nabi.png" },
+  { label: "Poster Isra' Mi'raj (Biru Safir)", url: "/posters/phbi-isra-miraj.png" },
+  { label: "Poster Ramadhan & Santunan (Krem)", url: "/posters/phbi-ramadhan.png" },
+];
+
+export const KATEGORI_SOP = [
+  "Tata Tertib",
+  "Kehadiran & Penjemputan",
+  "KBM & Evaluasi",
+  "Infaq & PHBI",
+  "Adab & Keamanan",
+  "Umum",
 ];
 
 export const HARI_MINGGUAN = [
@@ -70,3 +89,16 @@ export const DOA_HARIAN_KELAS_A = [
   "Doa Kebaikan Dunia Akhirat", "Doa Sebelum Belajar", "Doa Keluar Rumah",
   "Doa Naik Kendaraan", "Niat Wudhu & Doa Sesudah Wudhu",
 ];
+
+export function formatWaNumber(raw: string): string {
+  const digits = (raw || "").replace(/[^0-9]/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("0")) return "62" + digits.slice(1);
+  if (digits.startsWith("8")) return "62" + digits;
+  return digits;
+}
+
+export function formatRupiah(nominal: number | string | undefined | null): string {
+  const n = Number(nominal || 0);
+  return "Rp " + n.toLocaleString("id-ID");
+}
