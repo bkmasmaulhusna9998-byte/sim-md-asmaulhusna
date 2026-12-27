@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import { KATEGORI_SOP } from "@/lib/constants";
 import { useToast } from "@/components/ToastSystem";
+import RoundedSelect from "@/components/RoundedSelect";
 
 export default function SopWorkspace({ data, onRefresh }: { data: any; onRefresh: () => void }) {
   const { notify, askConfirm } = useToast();
@@ -104,11 +105,14 @@ export default function SopWorkspace({ data, onRefresh }: { data: any; onRefresh
             </div>
             <div>
               <label className="text-xs font-bold text-slate-600">Kategori</label>
-              <select value={form.kategori} onChange={(e) => setForm({ ...form, kategori: e.target.value })} className="app-select w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold">
-                {KATEGORI_SOP.map((k) => (
-                  <option key={k} value={k}>{k}</option>
-                ))}
-              </select>
+              <RoundedSelect
+                className="w-full mt-1"
+                value={form.kategori}
+                onChange={(val) => setForm({ ...form, kategori: val })}
+                options={KATEGORI_SOP.map((k) => ({ value: k, label: k }))}
+                searchable={false}
+                ariaLabel="Kategori SOP"
+              />
             </div>
           </div>
           <div>
@@ -124,10 +128,18 @@ export default function SopWorkspace({ data, onRefresh }: { data: any; onRefresh
               <label className="text-xs font-bold text-slate-600">Urutan:</label>
               <input type="number" min={1} value={form.urutan} onChange={(e) => setForm({ ...form, urutan: Number(e.target.value) })} className="app-input w-20 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold" />
             </div>
-            <select value={form.statusPublish} onChange={(e) => setForm({ ...form, statusPublish: e.target.value })} className="app-select px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
-              <option value="PUBLISHED">Publish ke Umum</option>
-              <option value="DRAFT">Simpan sebagai Draft</option>
-            </select>
+            <RoundedSelect
+              size="sm"
+              className="w-48"
+              value={form.statusPublish}
+              onChange={(val) => setForm({ ...form, statusPublish: val })}
+              options={[
+                { value: "PUBLISHED", label: "Publish ke Umum" },
+                { value: "DRAFT", label: "Simpan sebagai Draft" },
+              ]}
+              searchable={false}
+              ariaLabel="Status publikasi SOP"
+            />
             <button type="submit" className="ml-auto px-5 py-2.5 rounded-xl bg-[#0F5132] text-white text-xs font-bold shadow">
               Simpan SOP
             </button>

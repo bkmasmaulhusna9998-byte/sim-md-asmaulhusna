@@ -10,6 +10,10 @@ import {
 } from "@/lib/constants";
 import { normalizeDriveImageUrl } from "@/lib/drive";
 import { useToast } from "@/components/ToastSystem";
+import RoundedSelect from "@/components/RoundedSelect";
+import RekapBulananView from "@/components/RekapBulananView";
+import InfaqDetailModal, { InfaqEditTarget } from "@/components/InfaqDetailModal";
+import { formatTanggalIndo, getCurrentMonthWib, getTodayWib, resolveInfaqRecordForMonth } from "@/lib/constants";
 
 type FitMode = "cover" | "contain";
 type CropPos = "top" | "center" | "bottom";
@@ -115,7 +119,7 @@ export default function InfaqPhbiWorkspace({
 }) {
   const { notify, askConfirm } = useToast();
   const radius = data?.sim?.borderRadius || "rounded-2xl";
-  const [tab, setTab] = useState<"kelas" | "masjid" | "phbi" | "santri">("kelas");
+  const [tab, setTab] = useState<"kelas" | "masjid" | "phbi" | "santri" | "rekap">("kelas");
 
   const isMaster = staffUser?.role === "ADMIN" || staffUser?.role === "DEVELOPER" || staffUser?.role === "PENGURUS";
 
@@ -200,6 +204,7 @@ export default function InfaqPhbiWorkspace({
   const [filterStatus, setFilterStatus] = useState<string>("SEMUA");
   const [sendingAlert, setSendingAlert] = useState(false);
   const [waLinksModal, setWaLinksModal] = useState<{ nama: string; noWa: string; url: string }[] | null>(null);
+  const [infaqEditTarget, setInfaqEditTarget] = useState<InfaqEditTarget | null>(null);
 
   const filteredSantri = (data?.santri || []).filter((s: any) => {
     if (filterKelas !== "SEMUA" && s.kelas !== filterKelas) return false;
@@ -374,18 +379,41 @@ export default function InfaqPhbiWorkspace({
     notify("Item berhasil dihapus.", "info");
   };
 
+  const todayWib = getTodayWib();
+  const currentMonthWib = getCurrentMonthWib();
+  const getClassNominal = (kls: string) => {
+    const wali = (data?.staff || []).find((st: any) => st.waliKelas === kls);
+    return Number(wali?.nominalInfaq || 50000);
+  };
+
   const toggleInfaqSantri = async (s: any) => {
-    const nextStatus = s.statusInfaqBulanIni === "LUNAS" ? "BELUM" : "LUNAS";
+    const defNom = getClassNominal(s.kelas);
+    const rec = resolveInfaqRecordForMonth(s, data?.infaqLog || [], currentMonthWib, defNom);
+    const nextStatus = rec.status === "LUNAS" ? "BELUM" : "LUNAS";
     await fetch("/api/sim", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "UPDATE_STATUS_INFAQ_SANTRI",
-        payload: { santriId: s.id, statusInfaqBulanIni: nextStatus },
+        payload: {
+          santriId: s.id,
+          bulan: currentMonthWib,
+          statusInfaqBulanIni: nextStatus,
+          tanggalBayar: nextStatus === "LUNAS" ? todayWib : "",
+          nominal: nextStatus === "LUNAS" ? defNom : 0,
+          metode: nextStatus === "LUNAS" ? "Tunai" : "",
+          catatan: rec.catatan || "",
+          updatedBy: staffUser?.nama || "Bendahara / Admin",
+        },
       }),
     });
     onRefresh();
-    notify(`${s.nama} ditandai ${nextStatus}.`, nextStatus === "LUNAS" ? "success" : "warning");
+    notify(
+      nextStatus === "LUNAS"
+        ? `${s.nama} tercatat LUNAS hari ini (${formatRupiah(defNom)}).`
+        : `${s.nama} ditandai BELUM LUNAS.`,
+      nextStatus === "LUNAS" ? "success" : "warning"
+    );
   };
 
   const kirimAlertWa = async (santriIds?: number[]) => {
@@ -449,12 +477,13 @@ export default function InfaqPhbiWorkspace({
           </h2>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
           {[
             { id: "kelas", label: "Infaq Kelas Saya" },
             { id: "masjid", label: "QRIS Masjid" },
             { id: "phbi", label: `PHBI & Iklan (${allPhbi.length})` },
             { id: "santri", label: `Alert Infaq (${belumLunasAll.length})` },
+            { id: "rekap", label: "Rekap Bendahara" },
           ].map((t) => (
             <button
               key={t.id}
@@ -735,22 +764,24 @@ export default function InfaqPhbiWorkspace({
                   </div>
                   <div>
                     <label className="text-xs font-bold text-slate-700">2. Atau Pilih Desain Bawaan SIM</label>
-                    <select
+                    <RoundedSelect
+                      size="sm"
+                      className="w-full mt-1"
                       value={POSTER_PHBI_PRESET.some((p) => p.url === phbiForm.posterUrl) ? phbiForm.posterUrl : ""}
-                      onChange={(e) => {
-                        if (e.target.value) {
-                          setPhbiForm({ ...phbiForm, posterUrl: e.target.value, modeTampil: "cover" });
+                      onChange={(val) => {
+                        if (val) {
+                          setPhbiForm({ ...phbiForm, posterUrl: val, modeTampil: "cover" });
                           setRawUploadFile(null);
                           setResizeInfo(`Preset standar ${BANNER_STANDARD_WIDTH}×${BANNER_STANDARD_HEIGHT} px`);
                         }
                       }}
-                      className="app-select w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold"
-                    >
-                      <option value="">-- Gunakan Gambar Upload / URL Custom --</option>
-                      {POSTER_PHBI_PRESET.map((p) => (
-                        <option key={p.url} value={p.url}>{p.label}</option>
-                      ))}
-                    </select>
+                      options={[
+                        { value: "", label: "-- Gunakan Gambar Upload / URL Custom --" },
+                        ...POSTER_PHBI_PRESET.map((p) => ({ value: p.url, label: p.label })),
+                      ]}
+                      searchable={false}
+                      ariaLabel="Desain poster bawaan SIM"
+                    />
                   </div>
                 </div>
 
@@ -828,15 +859,14 @@ export default function InfaqPhbiWorkspace({
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-600">Kategori</label>
-                  <select
+                  <RoundedSelect
+                    className="w-full mt-1"
                     value={phbiForm.kategori}
-                    onChange={(e) => setPhbiForm({ ...phbiForm, kategori: e.target.value })}
-                    className="app-select w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold"
-                  >
-                    {KATEGORI_PHBI_IKLAN.map((k) => (
-                      <option key={k} value={k}>{k}</option>
-                    ))}
-                  </select>
+                    onChange={(val) => setPhbiForm({ ...phbiForm, kategori: val })}
+                    options={KATEGORI_PHBI_IKLAN.map((k) => ({ value: k, label: k }))}
+                    searchable={false}
+                    ariaLabel="Kategori acara atau iklan"
+                  />
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-600">{isIklanMode ? "Periode Tayang" : "Tanggal / Waktu"}</label>
@@ -886,10 +916,18 @@ export default function InfaqPhbiWorkspace({
               )}
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
-                <select value={phbiForm.statusAktif} onChange={(e) => setPhbiForm({ ...phbiForm, statusAktif: e.target.value })} className="app-select px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
-                  <option value="AKTIF">Status: AKTIF</option>
-                  <option value="SELESAI">Status: SELESAI</option>
-                </select>
+                <RoundedSelect
+                  size="sm"
+                  className="w-40"
+                  value={phbiForm.statusAktif}
+                  onChange={(val) => setPhbiForm({ ...phbiForm, statusAktif: val })}
+                  options={[
+                    { value: "AKTIF", label: "Status: AKTIF" },
+                    { value: "SELESAI", label: "Status: SELESAI" },
+                  ]}
+                  searchable={false}
+                  ariaLabel="Status tayang"
+                />
                 <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold cursor-pointer">
                   <input type="checkbox" checked={phbiForm.tampilDiBanner} onChange={(e) => setPhbiForm({ ...phbiForm, tampilDiBanner: e.target.checked })} className="accent-[#0F5132]" />
                   Tampilkan di Poster Geser Dashboard
@@ -1001,17 +1039,33 @@ export default function InfaqPhbiWorkspace({
         <div className="space-y-3.5">
           <div className={`bg-white p-4 ${radius} border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3`}>
             <div className="flex flex-wrap items-center gap-2">
-              <select value={filterKelas} onChange={(e) => setFilterKelas(e.target.value)} className="app-select px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
-                <option value="SEMUA">Semua Kelas</option>
-                <option value="A">Kelas A</option>
-                <option value="B">Kelas B</option>
-                <option value="C">Kelas C</option>
-              </select>
-              <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="app-select px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
-                <option value="SEMUA">Semua Status</option>
-                <option value="BELUM">Belum Lunas</option>
-                <option value="LUNAS">Lunas</option>
-              </select>
+              <RoundedSelect
+                size="sm"
+                className="w-36"
+                value={filterKelas}
+                onChange={setFilterKelas}
+                options={[
+                  { value: "SEMUA", label: "Semua Kelas" },
+                  { value: "A", label: "Kelas A" },
+                  { value: "B", label: "Kelas B" },
+                  { value: "C", label: "Kelas C" },
+                ]}
+                searchable={false}
+                ariaLabel="Filter kelas infaq"
+              />
+              <RoundedSelect
+                size="sm"
+                className="w-36"
+                value={filterStatus}
+                onChange={setFilterStatus}
+                options={[
+                  { value: "SEMUA", label: "Semua Status" },
+                  { value: "BELUM", label: "Belum Lunas" },
+                  { value: "LUNAS", label: "Lunas" },
+                ]}
+                searchable={false}
+                ariaLabel="Filter status infaq"
+              />
             </div>
 
             <button
@@ -1031,38 +1085,70 @@ export default function InfaqPhbiWorkspace({
               </div>
             ) : (
               filteredSantri.map((s: any) => {
-                const lunas = s.statusInfaqBulanIni === "LUNAS";
+                const defNom = getClassNominal(s.kelas);
+                const rec = resolveInfaqRecordForMonth(s, data?.infaqLog || [], currentMonthWib, defNom);
+                const lunas = rec.status === "LUNAS";
+                const paidToday = lunas && rec.tanggalBayar === todayWib;
                 return (
-                  <div key={s.id} className={`bg-white p-4 ${radius} border border-slate-200 shadow-sm flex items-center justify-between gap-3`}>
+                  <div key={s.id} className={`bg-white p-4 ${radius} border ${paidToday ? "border-[#0F5132]" : "border-slate-200"} shadow-sm flex items-center justify-between gap-3`}>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-xs font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700">Kls {s.kelas}</span>
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${lunas ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
                           {lunas ? "LUNAS" : "BELUM LUNAS"}
                         </span>
+                        {paidToday && (
+                          <span className="text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-[#0F4C5C] text-[#E6C768]">
+                            HARI INI
+                          </span>
+                        )}
                       </div>
                       <p className="text-sm font-extrabold text-slate-900 truncate mt-1">{s.nama}</p>
                       <p className="text-[11px] text-slate-500 truncate">
                         Wali: {s.namaOrtu} • WA: {s.noWaOrtu || "Belum ada"}
                       </p>
-                      {s.terakhirAlertInfaq && (
+                      {lunas ? (
+                        <p className="text-[10px] font-bold text-[#0F5132] mt-0.5">
+                          {rec.tanggalBayar
+                            ? `Dibayar: ${formatTanggalIndo(rec.tanggalBayar, true)} • ${rec.metode || "Tunai"} • ${formatRupiah(rec.nominal)}`
+                            : `Tercatat Lunas • ${formatRupiah(rec.nominal)}`}
+                        </p>
+                      ) : s.terakhirAlertInfaq ? (
                         <p className="text-[10px] text-emerald-700 font-semibold mt-0.5">
                           Alert terakhir: {s.terakhirAlertInfaq}
                         </p>
-                      )}
+                      ) : null}
                     </div>
 
                     <div className="flex flex-col gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => toggleInfaqSantri(s)}
-                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition whitespace-nowrap ${
                           lunas
                             ? "bg-slate-50 text-slate-700 border-slate-200 hover:bg-amber-50"
                             : "bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700"
                         }`}
                       >
                         {lunas ? "Tandai Belum" : "✓ Tandai Lunas"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setInfaqEditTarget({
+                            santri: s,
+                            bulan: currentMonthWib,
+                            defaultNominal: defNom,
+                            status: rec.status,
+                            tanggalBayar: rec.tanggalBayar || todayWib,
+                            nominal: rec.nominal > 0 ? rec.nominal : defNom,
+                            metode: rec.metode || "Tunai",
+                            catatan: rec.catatan || "",
+                          })
+                        }
+                        className="px-3 py-1 rounded-xl bg-slate-100 text-[#0F4C5C] text-[10px] font-bold hover:bg-slate-200"
+                      >
+                        ✎ Detail / Tgl
                       </button>
                       {!lunas && (
                         <button
@@ -1081,6 +1167,26 @@ export default function InfaqPhbiWorkspace({
             )}
           </div>
         </div>
+      )}
+
+      {/* TAB 5: REKAP BULANAN GABUNGAN (BENDAHARA BKM) */}
+      {tab === "rekap" && (
+        <RekapBulananView
+          mode="BENDAHARA"
+          initialSubTab="infaq"
+          data={data}
+          staffUser={staffUser}
+          onRefresh={onRefresh}
+        />
+      )}
+
+      {infaqEditTarget && (
+        <InfaqDetailModal
+          target={infaqEditTarget}
+          updatedBy={staffUser?.nama || "Bendahara / Admin"}
+          onClose={() => setInfaqEditTarget(null)}
+          onSaved={onRefresh}
+        />
       )}
 
       {/* Fallback Manual WA Links Modal */}

@@ -142,16 +142,30 @@ html, body {
   animation: softFade 0.22s ease forwards;
 }
 
-/* Format Cetak Surat Izin & Persetujuan Orangtua */
+/* Format Cetak Surat Persetujuan (A4 Portrait) & Laporan Rekap Bulanan (A4 Landscape) */
+@page {
+  size: A4 portrait;
+  margin: 0;
+}
+
+@page rekap-landscape {
+  size: A4 landscape;
+  margin: 8mm;
+}
+
 @media print {
   html, body {
     background: #ffffff !important;
+    height: auto !important;
+    overflow: visible !important;
   }
   body * {
     visibility: hidden !important;
   }
   #print-surat-area,
-  #print-surat-area * {
+  #print-surat-area *,
+  #print-rekap-area,
+  #print-rekap-area * {
     visibility: visible !important;
   }
   #print-surat-area {
@@ -168,11 +182,39 @@ html, body {
     border: none !important;
     border-radius: 0 !important;
   }
+  #print-rekap-area {
+    page: rekap-landscape;
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 4mm !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+  }
+  .print-rekap-root {
+    position: static !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+  .print-rekap-shell {
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+  }
   .no-print {
     display: none !important;
-  }
-  @page {
-    size: A4 portrait;
-    margin: 0;
   }
 }

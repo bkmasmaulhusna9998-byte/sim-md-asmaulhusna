@@ -17,9 +17,10 @@ import {
   acaraPhbi,
   dokumenSop,
   pendaftaranSantri,
+  logInfaqSantri,
 } from "@/db/schema";
 import { eq, desc, and, asc } from "drizzle-orm";
-import { formatWaNumber } from "@/lib/constants";
+import { formatWaNumber, computeAverageNilai, getTodayWib, getCurrentMonthWib, getTimestampWib } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
 
@@ -83,6 +84,10 @@ async function initTablesIfNeeded() {
       nama_ortu TEXT NOT NULL,
       no_wa_ortu TEXT DEFAULT '',
       status_infaq_bulan_ini TEXT DEFAULT 'BELUM',
+      tanggal_bayar_infaq TEXT DEFAULT '',
+      nominal_bayar_infaq INTEGER DEFAULT 0,
+      metode_infaq TEXT DEFAULT '',
+      catatan_infaq TEXT DEFAULT '',
       terakhir_alert_infaq TEXT DEFAULT '',
       total_poin INTEGER DEFAULT 0,
       total_hadir INTEGER DEFAULT 0
@@ -115,6 +120,8 @@ async function initTablesIfNeeded() {
       quran_juz TEXT DEFAULT '',
       quran_surat TEXT DEFAULT '',
       quran_ayat TEXT DEFAULT '',
+      quran_list TEXT DEFAULT '',
+      nilai TEXT DEFAULT '',
       doa_adab TEXT DEFAULT '',
       catatan_guru TEXT DEFAULT '',
       poin_harian INTEGER DEFAULT 0,
@@ -254,6 +261,28 @@ async function initTablesIfNeeded() {
 
   await safeAlter("ALTER TABLE dokumen_sop ADD COLUMN file_pdf_url TEXT DEFAULT ''");
 
+  await client.execute(`CREATE TABLE IF NOT EXISTS log_infaq_santri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    santri_id INTEGER NOT NULL,
+    kelas TEXT NOT NULL,
+    bulan TEXT NOT NULL,
+    status TEXT DEFAULT 'LUNAS',
+    tanggal_bayar TEXT DEFAULT '',
+    nominal INTEGER DEFAULT 0,
+    metode TEXT DEFAULT 'Tunai',
+    catatan TEXT DEFAULT '',
+    updated_by TEXT DEFAULT '',
+    updated_at TEXT DEFAULT ''
+  )`);
+
+  await safeAlter("ALTER TABLE presensi_capaian ADD COLUMN quran_list TEXT DEFAULT ''");
+  await safeAlter("ALTER TABLE presensi_capaian ADD COLUMN nilai TEXT DEFAULT ''");
+
+  await safeAlter("ALTER TABLE data_santri ADD COLUMN tanggal_bayar_infaq TEXT DEFAULT ''");
+  await safeAlter("ALTER TABLE data_santri ADD COLUMN nominal_bayar_infaq INTEGER DEFAULT 0");
+  await safeAlter("ALTER TABLE data_santri ADD COLUMN metode_infaq TEXT DEFAULT ''");
+  await safeAlter("ALTER TABLE data_santri ADD COLUMN catatan_infaq TEXT DEFAULT ''");
+
   tablesInitialized = true;
 }
 
@@ -384,19 +413,89 @@ async function sendWhatsAppMessage(cfg: any, target: string, message: string): P
   }
 }
 
+async function upsertInfaqLog(opts: {
+  santriId: number;
+  kelas: string;
+  bulan: string;
+  status: "LUNAS" | "BELUM";
+  tanggalBayar?: string;
+  nominal?: number;
+  metode?: string;
+  catatan?: string;
+  updatedBy?: string;
+}) {
+  const todayWib = getTodayWib();
+  const currentMonthWib = getCurrentMonthWib();
+  const updatedAt = getTimestampWib();
+  const isLunas = opts.status === "LUNAS";
+  const tgl = isLunas ? (opts.tanggalBayar?.trim() || todayWib) : "";
+  const nom = isLunas ? Number(opts.nominal || 0) : 0;
+  const met = isLunas ? (opts.metode?.trim() || "Tunai") : "";
+  const cat = (opts.catatan ?? "").trim();
+  const by = (opts.updatedBy ?? "").trim();
+
+  const existing = await db
+    .select()
+    .from(logInfaqSantri)
+    .where(and(eq(logInfaqSantri.santriId, opts.santriId), eq(logInfaqSantri.bulan, opts.bulan)))
+    .limit(1);
+
+  if (existing.length > 0) {
+    await db
+      .update(logInfaqSantri)
+      .set({
+        kelas: opts.kelas,
+        status: opts.status,
+        tanggalBayar: tgl,
+        nominal: nom,
+        metode: met,
+        catatan: cat,
+        updatedBy: by,
+        updatedAt,
+      })
+      .where(eq(logInfaqSantri.id, existing[0].id));
+  } else {
+    await db.insert(logInfaqSantri).values({
+      santriId: opts.santriId,
+      kelas: opts.kelas,
+      bulan: opts.bulan,
+      status: opts.status,
+      tanggalBayar: tgl,
+      nominal: nom,
+      metode: met,
+      catatan: cat,
+      updatedBy: by,
+      updatedAt,
+    });
+  }
+
+  if (opts.bulan === currentMonthWib) {
+    await db
+      .update(dataSantri)
+      .set({
+        statusInfaqBulanIni: opts.status,
+        tanggalBayarInfaq: tgl,
+        nominalBayarInfaq: nom,
+        metodeInfaq: met,
+        catatanInfaq: cat,
+      })
+      .where(eq(dataSantri.id, opts.santriId));
+  }
+}
+
 export async function GET() {
   try {
     await ensureSeedData();
     const [
       sim, staff, santri, ortu, jadwal, presensi, poinB, dok,
-      waConfig, pengumuman, aduan, sarpras, kbm, phbi, sop, pendaftaran,
+      waConfig, pengumuman, aduan, sarpras, kbm, phbi, sop, pendaftaran, infaqLog,
     ] = await Promise.all([
       db.select().from(pengaturanSim).limit(1),
       db.select().from(akunStaff),
       db.select().from(dataSantri),
       db.select().from(akunOrangtua),
       db.select().from(jadwalKelas),
-      db.select().from(presensiCapaian).orderBy(desc(presensiCapaian.id)).limit(500),
+      db.select().from(presensiCapaian).orderBy(desc(presensiCapaian.id)).limit(2500),
       db.select().from(logPoinKelasB).orderBy(desc(logPoinKelasB.id)).limit(300),
       db.select().from(dokumentasiKelas).orderBy(desc(dokumentasiKelas.id)).limit(50),
       db.select().from(pengaturanBotWa).limit(1),
@@ -407,6 +506,7 @@ export async function GET() {
       db.select().from(acaraPhbi).orderBy(asc(acaraPhbi.urutanBanner), asc(acaraPhbi.id)),
       db.select().from(dokumenSop).orderBy(asc(dokumenSop.urutan), asc(dokumenSop.id)),
       db.select().from(pendaftaranSantri).orderBy(desc(pendaftaranSantri.id)).limit(200),
+      db.select().from(logInfaqSantri).orderBy(desc(logInfaqSantri.id)).limit(2000),
     ]);
 
     return NextResponse.json({
@@ -427,6 +527,7 @@ export async function GET() {
       phbi,
       sop,
       pendaftaran,
+      infaqLog,
     });
   } catch (err: any) {
     return NextResponse.json({ ok: false, error: err.message }, { status: 500 });
@@ -438,7 +539,8 @@ export async function POST(req: NextRequest) {
     await ensureSeedData();
     const body = await req.json();
     const { action, payload } = body;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayWib();
+    const currentMonthWib = getCurrentMonthWib();
 
     if (action === "LOGIN_STAFF") {
       const uname = (payload.username || "").trim();
@@ -772,22 +874,87 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "UPDATE_STATUS_INFAQ_SANTRI") {
-      await db.update(dataSantri).set({
-        statusInfaqBulanIni: payload.statusInfaqBulanIni,
-      }).where(eq(dataSantri.id, payload.santriId));
-      return NextResponse.json({ ok: true });
+      const santriId = Number(payload.santriId);
+      const statusBaru: "LUNAS" | "BELUM" = payload.statusInfaqBulanIni === "LUNAS" ? "LUNAS" : "BELUM";
+      const bulan = String(payload.bulan || currentMonthWib).trim() || currentMonthWib;
+      const rows = await db.select().from(dataSantri).where(eq(dataSantri.id, santriId)).limit(1);
+      if (rows.length === 0) {
+        return NextResponse.json({ ok: false, error: "Santri tidak ditemukan." }, { status: 404 });
+      }
+      const s = rows[0];
+      const staffAll = await db.select().from(akunStaff);
+      const wali = staffAll.find((st) => st.waliKelas === s.kelas);
+      const defaultNominal = Number(wali?.nominalInfaq || 50000);
+      const nominal = payload.nominal !== undefined && payload.nominal !== "" && payload.nominal !== null
+        ? Number(payload.nominal)
+        : defaultNominal;
+
+      await upsertInfaqLog({
+        santriId: s.id,
+        kelas: s.kelas,
+        bulan,
+        status: statusBaru,
+        tanggalBayar: payload.tanggalBayar || todayStr,
+        nominal,
+        metode: payload.metode || "Tunai",
+        catatan: payload.catatan || "",
+        updatedBy: payload.updatedBy || wali?.nama || "Admin / Wali Kelas",
+      });
+
+      return NextResponse.json({ ok: true, bulan, status: statusBaru });
     }
 
     if (action === "BULK_STATUS_INFAQ_KELAS") {
       const kelas = String(payload.kelas || "").trim();
-      const statusBaru = payload.statusInfaqBulanIni === "LUNAS" ? "LUNAS" : "BELUM";
+      const statusBaru: "LUNAS" | "BELUM" = payload.statusInfaqBulanIni === "LUNAS" ? "LUNAS" : "BELUM";
+      const bulan = String(payload.bulan || currentMonthWib).trim() || currentMonthWib;
       if (!kelas) {
         return NextResponse.json({ ok: false, error: "Kelas wajib ditentukan." }, { status: 400 });
       }
-      await db.update(dataSantri).set({
-        statusInfaqBulanIni: statusBaru,
-      }).where(eq(dataSantri.kelas, kelas));
-      return NextResponse.json({ ok: true, kelas, statusInfaqBulanIni: statusBaru });
+      const staffAll = await db.select().from(akunStaff);
+      const wali = staffAll.find((st) => st.waliKelas === kelas);
+      const defaultNominal = Number(payload.nominal || wali?.nominalInfaq || 50000);
+      const santriKelasRows = await db.select().from(dataSantri).where(eq(dataSantri.kelas, kelas));
+      const existingLogs = await db
+        .select()
+        .from(logInfaqSantri)
+        .where(and(eq(logInfaqSantri.kelas, kelas), eq(logInfaqSantri.bulan, bulan)));
+
+      let updatedCount = 0;
+      for (const s of santriKelasRows) {
+        const oldLog = existingLogs.find((l) => l.santriId === s.id);
+        // Jika "Tandai Semua Lunas", jangan menimpa tanggal bayar santri yang sudah LUNAS sebelumnya
+        if (statusBaru === "LUNAS" && oldLog?.status === "LUNAS" && oldLog.tanggalBayar) {
+          continue;
+        }
+        await upsertInfaqLog({
+          santriId: s.id,
+          kelas: s.kelas,
+          bulan,
+          status: statusBaru,
+          tanggalBayar: statusBaru === "LUNAS" ? (payload.tanggalBayar || todayStr) : "",
+          nominal: statusBaru === "LUNAS" ? defaultNominal : 0,
+          metode: statusBaru === "LUNAS" ? (payload.metode || "Tunai") : "",
+          catatan: statusBaru === "LUNAS" ? (payload.catatan || "") : "",
+          updatedBy: payload.updatedBy || wali?.nama || "Admin / Wali Kelas",
+        });
+        updatedCount++;
+      }
+
+      if (bulan === currentMonthWib && statusBaru === "BELUM") {
+        await db
+          .update(dataSantri)
+          .set({
+            statusInfaqBulanIni: "BELUM",
+            tanggalBayarInfaq: "",
+            nominalBayarInfaq: 0,
+            metodeInfaq: "",
+            catatanInfaq: "",
+          })
+          .where(eq(dataSantri.kelas, kelas));
+      }
+
+      return NextResponse.json({ ok: true, kelas, bulan, statusInfaqBulanIni: statusBaru, updatedCount });
     }
 
     if (action === "KIRIM_ALERT_INFAQ_WA") {
@@ -973,11 +1140,50 @@ export async function POST(req: NextRequest) {
       const {
         tanggal, santriId, kelas, statusHadir, jenisCapaian,
         iqraJilid, iqraHalaman, iqraBaris,
-        quranJuz, quranSurat, quranAyat,
+        quranJuz, quranSurat, quranAyat, quranList, nilai,
         doaAdab, catatanGuru, poinInput,
       } = item;
       const isMasuk = statusHadir === "Masuk";
       const isKelasB = kelas === "B";
+      const isQuran = isMasuk && jenisCapaian === "Hafalan Al-Quran";
+
+      let normalizedQuranList: { quranJuz: string; quranSurat: string; quranAyat: string; nilai: string }[] = [];
+      if (isQuran) {
+        if (Array.isArray(quranList) && quranList.length > 0) {
+          normalizedQuranList = quranList
+            .filter((q: any) => q && (q.quranSurat || q.surat))
+            .map((q: any) => ({
+              quranJuz: String(q.quranJuz || q.juz || "Juz 30").trim(),
+              quranSurat: String(q.quranSurat || q.surat || "An-Naba").trim(),
+              quranAyat: String(q.quranAyat ?? q.ayat ?? "").trim(),
+              nilai: String(q.nilai || "").trim(),
+            }));
+        } else if (quranSurat || quranAyat) {
+          normalizedQuranList = [
+            {
+              quranJuz: String(quranJuz || "Juz 30").trim(),
+              quranSurat: String(quranSurat || "An-Naba").trim(),
+              quranAyat: String(quranAyat || "").trim(),
+              nilai: String(nilai || "").trim(),
+            },
+          ];
+        }
+      }
+
+      const uniqueJuz = Array.from(new Set(normalizedQuranList.map((q) => q.quranJuz).filter(Boolean))).join(", ");
+      const joinedSurat = normalizedQuranList.map((q) => q.quranSurat).filter(Boolean).join(", ");
+      const summaryAyat =
+        normalizedQuranList.length === 1
+          ? normalizedQuranList[0].quranAyat
+          : normalizedQuranList.length > 1
+          ? `${normalizedQuranList.length} surat`
+          : "";
+
+      const computedNilai = !isMasuk
+        ? ""
+        : isQuran
+        ? (String(nilai || "").trim() || computeAverageNilai(normalizedQuranList))
+        : String(nilai || "").trim();
 
       let pHadir = 0, pMenulis = 0, pSholatRapih = 0, pSholatBercanda = 0, pBercandaBelajar = 0;
       let poinHarian = 0;
@@ -1003,9 +1209,11 @@ export async function POST(req: NextRequest) {
         iqraJilid: isMasuk && jenisCapaian === "Iqra" ? (iqraJilid || "") : "",
         iqraHalaman: isMasuk && jenisCapaian === "Iqra" ? (iqraHalaman || "") : "",
         iqraBaris: isMasuk && jenisCapaian === "Iqra" ? (iqraBaris || "") : "",
-        quranJuz: isMasuk && jenisCapaian === "Hafalan Al-Quran" ? (quranJuz || "") : "",
-        quranSurat: isMasuk && jenisCapaian === "Hafalan Al-Quran" ? (quranSurat || "") : "",
-        quranAyat: isMasuk && jenisCapaian === "Hafalan Al-Quran" ? (quranAyat || "") : "",
+        quranJuz: isQuran ? uniqueJuz : "",
+        quranSurat: isQuran ? joinedSurat : "",
+        quranAyat: isQuran ? summaryAyat : "",
+        quranList: isQuran && normalizedQuranList.length > 0 ? JSON.stringify(normalizedQuranList) : "",
+        nilai: computedNilai,
         doaAdab: isMasuk && (jenisCapaian === "Doa-Doa Harian" || jenisCapaian === "Materi Adab" || jenisCapaian === "Lainnya") ? (doaAdab || "") : "",
         catatanGuru: isMasuk ? (catatanGuru || "") : "",
         poinHarian: isKelasB ? poinHarian : 0,

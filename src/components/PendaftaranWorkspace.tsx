@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import { useToast } from "@/components/ToastSystem";
 import SuratPersetujuanCetak from "@/components/SuratPersetujuanCetak";
+import RoundedSelect from "@/components/RoundedSelect";
 
 export default function PendaftaranWorkspace({
   data,
@@ -102,18 +103,34 @@ export default function PendaftaranWorkspace({
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <select value={filterKelas} onChange={(e) => setFilterKelas(e.target.value)} className="app-select px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
-            <option value="SEMUA">Semua Kelas</option>
-            <option value="A">Kelas A</option>
-            <option value="B">Kelas B</option>
-            <option value="C">Kelas C</option>
-          </select>
-          <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="app-select px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
-            <option value="SEMUA">Semua Status</option>
-            <option value="MENUNGGU">Menunggu</option>
-            <option value="DITERIMA">Diterima</option>
-            <option value="DITUNDA">Ditunda</option>
-          </select>
+          <RoundedSelect
+            size="sm"
+            className="w-36"
+            value={filterKelas}
+            onChange={setFilterKelas}
+            options={[
+              { value: "SEMUA", label: "Semua Kelas" },
+              { value: "A", label: "Kelas A" },
+              { value: "B", label: "Kelas B" },
+              { value: "C", label: "Kelas C" },
+            ]}
+            searchable={false}
+            ariaLabel="Filter kelas pendaftaran"
+          />
+          <RoundedSelect
+            size="sm"
+            className="w-36"
+            value={filterStatus}
+            onChange={setFilterStatus}
+            options={[
+              { value: "SEMUA", label: "Semua Status" },
+              { value: "MENUNGGU", label: "Menunggu" },
+              { value: "DITERIMA", label: "Diterima" },
+              { value: "DITUNDA", label: "Ditunda" },
+            ]}
+            searchable={false}
+            ariaLabel="Filter status pendaftaran"
+          />
         </div>
       </div>
 

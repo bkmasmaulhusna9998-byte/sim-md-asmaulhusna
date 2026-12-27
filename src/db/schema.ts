@@ -49,6 +49,10 @@ export const dataSantri = sqliteTable("data_santri", {
   namaOrtu: text("nama_ortu").notNull(),
   noWaOrtu: text("no_wa_ortu").default(""),
   statusInfaqBulanIni: text("status_infaq_bulan_ini").default("BELUM"),
+  tanggalBayarInfaq: text("tanggal_bayar_infaq").default(""),
+  nominalBayarInfaq: integer("nominal_bayar_infaq").default(0),
+  metodeInfaq: text("metode_infaq").default(""),
+  catatanInfaq: text("catatan_infaq").default(""),
   terakhirAlertInfaq: text("terakhir_alert_infaq").default(""),
   totalPoin: integer("total_poin").default(0),
   totalHadir: integer("total_hadir").default(0),
@@ -84,6 +88,8 @@ export const presensiCapaian = sqliteTable("presensi_capaian", {
   quranJuz: text("quran_juz").default(""),
   quranSurat: text("quran_surat").default(""),
   quranAyat: text("quran_ayat").default(""),
+  quranList: text("quran_list").default(""),
+  nilai: text("nilai").default(""),
   doaAdab: text("doa_adab").default(""),
   catatanGuru: text("catatan_guru").default(""),
   poinHarian: integer("poin_harian").default(0),
@@ -206,4 +212,18 @@ export const pendaftaranSantri = sqliteTable("pendaftaran_santri", {
   statusPersetujuan: integer("status_persetujuan").default(1),
   statusTerima: text("status_terima").default("MENUNGGU"),
   catatan: text("catatan").default(""),
+});
+
+export const logInfaqSantri = sqliteTable("log_infaq_santri", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  santriId: integer("santri_id").notNull(),
+  kelas: text("kelas").notNull(),
+  bulan: text("bulan").notNull(), // YYYY-MM
+  status: text("status").default("LUNAS"), // LUNAS | BELUM
+  tanggalBayar: text("tanggal_bayar").default(""), // YYYY-MM-DD
+  nominal: integer("nominal").default(0),
+  metode: text("metode").default("Tunai"), // Tunai | Transfer | QRIS
+  catatan: text("catatan").default(""),
+  updatedBy: text("updated_by").default(""),
+  updatedAt: text("updated_at").default(""),
 });

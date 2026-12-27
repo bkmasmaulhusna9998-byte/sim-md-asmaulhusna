@@ -4,6 +4,7 @@ import * as XLSX from "xlsx";
 import { DAFTAR_FONT, PILIHAN_BENTUK, TEMA_LATAR_KELAS, DAFTAR_MENU_INTERNAL } from "@/lib/constants";
 import { useToast } from "@/components/ToastSystem";
 import LogoMadrasah from "@/components/LogoMadrasah";
+import RoundedSelect from "@/components/RoundedSelect";
 
 export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onRefresh: () => void }) {
   const { notify, askConfirm } = useToast();
@@ -228,33 +229,58 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
             </div>
             <div>
               <label className="text-xs font-bold text-slate-600">Jenis Huruf / Font</label>
-              <select value={desain.fontFamily} onChange={(e) => setDesain({ ...desain, fontFamily: e.target.value })} className="app-select w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm mt-1 font-semibold">
-                {DAFTAR_FONT.map((f) => <option key={f} value={f}>{f}</option>)}
-              </select>
+              <RoundedSelect
+                className="w-full mt-1"
+                value={desain.fontFamily}
+                onChange={(val) => setDesain({ ...desain, fontFamily: val })}
+                options={DAFTAR_FONT.map((f) => ({ value: f, label: f }))}
+                searchable={false}
+                ariaLabel="Jenis huruf atau font"
+              />
             </div>
             <div>
               <label className="text-xs font-bold text-slate-600">Bentuk Sudut Kartu</label>
-              <select value={desain.borderRadius} onChange={(e) => setDesain({ ...desain, borderRadius: e.target.value })} className="app-select w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm mt-1 font-semibold">
-                {PILIHAN_BENTUK.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
-              </select>
+              <RoundedSelect
+                className="w-full mt-1"
+                value={desain.borderRadius}
+                onChange={(val) => setDesain({ ...desain, borderRadius: val })}
+                options={PILIHAN_BENTUK.map((b) => ({ value: b.id, label: b.label }))}
+                searchable={false}
+                ariaLabel="Bentuk sudut kartu"
+              />
             </div>
             <div>
               <label className="text-xs font-bold text-slate-600">Tema Latar Kelas A</label>
-              <select value={desain.latarKelasA} onChange={(e) => setDesain({ ...desain, latarKelasA: e.target.value })} className="app-select w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm mt-1 font-semibold">
-                {TEMA_LATAR_KELAS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-              </select>
+              <RoundedSelect
+                className="w-full mt-1"
+                value={desain.latarKelasA}
+                onChange={(val) => setDesain({ ...desain, latarKelasA: val })}
+                options={TEMA_LATAR_KELAS.map((t) => ({ value: t.id, label: t.label }))}
+                searchable={false}
+                ariaLabel="Tema latar kelas A"
+              />
             </div>
             <div>
               <label className="text-xs font-bold text-slate-600">Tema Latar Kelas B</label>
-              <select value={desain.latarKelasB} onChange={(e) => setDesain({ ...desain, latarKelasB: e.target.value })} className="app-select w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm mt-1 font-semibold">
-                {TEMA_LATAR_KELAS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-              </select>
+              <RoundedSelect
+                className="w-full mt-1"
+                value={desain.latarKelasB}
+                onChange={(val) => setDesain({ ...desain, latarKelasB: val })}
+                options={TEMA_LATAR_KELAS.map((t) => ({ value: t.id, label: t.label }))}
+                searchable={false}
+                ariaLabel="Tema latar kelas B"
+              />
             </div>
             <div>
               <label className="text-xs font-bold text-slate-600">Tema Latar Kelas C</label>
-              <select value={desain.latarKelasC} onChange={(e) => setDesain({ ...desain, latarKelasC: e.target.value })} className="app-select w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm mt-1 font-semibold">
-                {TEMA_LATAR_KELAS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-              </select>
+              <RoundedSelect
+                className="w-full mt-1"
+                value={desain.latarKelasC}
+                onChange={(val) => setDesain({ ...desain, latarKelasC: val })}
+                options={TEMA_LATAR_KELAS.map((t) => ({ value: t.id, label: t.label }))}
+                searchable={false}
+                ariaLabel="Tema latar kelas C"
+              />
             </div>
             <div>
               <label className="text-xs font-bold text-slate-600">Teks Promosi Masjid</label>
@@ -449,10 +475,17 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
                   <input required type="text" value={editSantriModal.nama} onChange={(e) => setEditSantriModal({ ...editSantriModal, nama: e.target.value })} placeholder="Nama Santri" className="app-input px-3 py-2.5 text-xs border border-slate-200 rounded-xl" />
                   <input type="text" value={editSantriModal.namaOrtu} onChange={(e) => setEditSantriModal({ ...editSantriModal, namaOrtu: e.target.value })} placeholder="Nama Orangtua" className="app-input px-3 py-2.5 text-xs border border-slate-200 rounded-xl" />
                   <input type="text" value={editSantriModal.noWaOrtu} onChange={(e) => setEditSantriModal({ ...editSantriModal, noWaOrtu: e.target.value })} placeholder="No. WA Ortu (08xx)" className="app-input px-3 py-2.5 text-xs border border-slate-200 rounded-xl" />
-                  <select value={editSantriModal.statusInfaqBulanIni} onChange={(e) => setEditSantriModal({ ...editSantriModal, statusInfaqBulanIni: e.target.value })} className="app-select px-3 py-2.5 text-xs border border-slate-200 rounded-xl font-bold">
-                    <option value="BELUM">Infaq: BELUM LUNAS</option>
-                    <option value="LUNAS">Infaq: LUNAS</option>
-                  </select>
+                  <RoundedSelect
+                    size="sm"
+                    value={editSantriModal.statusInfaqBulanIni}
+                    onChange={(val) => setEditSantriModal({ ...editSantriModal, statusInfaqBulanIni: val })}
+                    options={[
+                      { value: "BELUM", label: "Infaq: BELUM LUNAS" },
+                      { value: "LUNAS", label: "Infaq: LUNAS" },
+                    ]}
+                    searchable={false}
+                    ariaLabel="Status infaq santri"
+                  />
                   <input type="text" value={editSantriModal.username} onChange={(e) => setEditSantriModal({ ...editSantriModal, username: e.target.value })} placeholder="Username Ortu" className="app-input px-3 py-2.5 text-xs border border-slate-200 rounded-xl font-mono" />
                   <input type="text" value={editSantriModal.password} onChange={(e) => setEditSantriModal({ ...editSantriModal, password: e.target.value })} placeholder="Password Ortu" className="app-input px-3 py-2.5 text-xs border border-slate-200 rounded-xl font-mono" />
                 </div>
@@ -494,18 +527,30 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <input required type="text" placeholder="ID Tugas (misal: GURU-A)" value={staffForm.idTugas} onChange={(e) => setStaffForm({ ...staffForm, idTugas: e.target.value })} className="app-input px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl" />
               <input required type="text" placeholder="Nama Ustadz / Pengurus" value={staffForm.nama} onChange={(e) => setStaffForm({ ...staffForm, nama: e.target.value })} className="app-input px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl" />
-              <select value={staffForm.role} onChange={(e) => setStaffForm({ ...staffForm, role: e.target.value })} className="app-select px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl font-semibold">
-                <option value="GURU">GURU (Wali Kelas)</option>
-                <option value="PENGURUS">PENGURUS</option>
-                <option value="ADMIN">ADMIN</option>
-                <option value="DEVELOPER">DEVELOPER</option>
-              </select>
-              <select value={staffForm.waliKelas} onChange={(e) => setStaffForm({ ...staffForm, waliKelas: e.target.value })} className="app-select px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl font-semibold">
-                <option value="">Bukan Wali Kelas</option>
-                <option value="A">Wali Kelas A</option>
-                <option value="B">Wali Kelas B</option>
-                <option value="C">Wali Kelas C</option>
-              </select>
+              <RoundedSelect
+                value={staffForm.role}
+                onChange={(val) => setStaffForm({ ...staffForm, role: val })}
+                options={[
+                  { value: "GURU", label: "GURU (Wali Kelas)" },
+                  { value: "PENGURUS", label: "PENGURUS" },
+                  { value: "ADMIN", label: "ADMIN" },
+                  { value: "DEVELOPER", label: "DEVELOPER" },
+                ]}
+                searchable={false}
+                ariaLabel="Role akun staff"
+              />
+              <RoundedSelect
+                value={staffForm.waliKelas}
+                onChange={(val) => setStaffForm({ ...staffForm, waliKelas: val })}
+                options={[
+                  { value: "", label: "Bukan Wali Kelas" },
+                  { value: "A", label: "Wali Kelas A" },
+                  { value: "B", label: "Wali Kelas B" },
+                  { value: "C", label: "Wali Kelas C" },
+                ]}
+                searchable={false}
+                ariaLabel="Tugas wali kelas"
+              />
               <input required type="text" placeholder="Username Login" value={staffForm.username} onChange={(e) => setStaffForm({ ...staffForm, username: e.target.value })} className="app-input px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl" />
               <input type="text" placeholder={staffForm.id ? "Password baru (kosongkan jika tetap)" : "Password Login"} value={staffForm.password} onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })} className="app-input px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl" />
             </div>

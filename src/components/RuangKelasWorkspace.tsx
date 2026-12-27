@@ -8,8 +8,22 @@ import {
   DOA_HARIAN_KELAS_A,
 } from "@/lib/constants";
 import { normalizeDriveImageUrl } from "@/lib/drive";
-import { formatRupiah } from "@/lib/constants";
+import {
+  PILIHAN_NILAI,
+  computeAverageNilai,
+  formatBulanIndo,
+  formatRupiah,
+  formatScoreWithPredikat,
+  formatTanggalIndo,
+  getCurrentMonthWib,
+  getTodayWib,
+  parseQuranList,
+  resolveInfaqRecordForMonth,
+} from "@/lib/constants";
 import { useToast } from "@/components/ToastSystem";
+import RoundedSelect from "@/components/RoundedSelect";
+import RekapBulananView from "@/components/RekapBulananView";
+import InfaqDetailModal, { InfaqEditTarget } from "@/components/InfaqDetailModal";
 
 const PILIHAN_BARIS_IQRA = [
   "FULL 1 Halaman",
@@ -56,25 +70,113 @@ function normalizeJenisFromSchedule(raw?: string): string {
   return "Iqra";
 }
 
-function getCapaianSummary(st: any, defaultMateri: string): string {
+interface QuranFormItem {
+  quranJuz: string;
+  quranSurat: string;
+  quranFull: boolean;
+  quranAyat: string;
+  nilaiMode: string;
+  nilaiManual: string;
+}
+
+const PRESET_NILAI_VALUES = PILIHAN_NILAI.map((n) => n.value).filter((v) => v && v !== "MANUAL");
+
+function splitNilaiToForm(raw?: string): { nilaiMode: string; nilaiManual: string } {
+  const val = String(raw || "").trim();
+  if (!val) return { nilaiMode: "", nilaiManual: "" };
+  if (PRESET_NILAI_VALUES.includes(val)) return { nilaiMode: val, nilaiManual: "" };
+  const numMatch = val.match(/^(\d+(?:\.\d+)?)/);
+  return { nilaiMode: "MANUAL", nilaiManual: numMatch ? numMatch[1] : val };
+}
+
+function resolveNilaiFromForm(mode?: string, manual?: string): string {
+  if (!mode) return "";
+  if (mode === "MANUAL") {
+    const clean = String(manual || "").trim();
+    if (!clean) return "";
+    const num = Number(clean);
+    if (Number.isFinite(num) && num >= 0 && num <= 100) {
+      return formatScoreWithPredikat(num);
+    }
+    return clean;
+  }
+  return mode;
+}
+
+function makeDefaultQuranItem(juz = "Juz 30", surat = "An-Naba"): QuranFormItem {
+  return {
+    quranJuz: juz,
+    quranSurat: surat,
+    quranFull: false,
+    quranAyat: "",
+    nilaiMode: "",
+    nilaiManual: "",
+  };
+}
+
+function getNextSurat(currentSurat: string): string {
+  const idx = SURAT_JUZ_30_DAN_UMUM.indexOf(currentSurat);
+  if (idx >= 0 && idx + 1 < SURAT_JUZ_30_DAN_UMUM.length) {
+    return SURAT_JUZ_30_DAN_UMUM[idx + 1];
+  }
+  return currentSurat || "An-Naba";
+}
+
+function getCapaianSummaryInfo(
+  st: any,
+  defaultMateri: string
+): { text: string; nilaiBadge: string } {
   const jenis = st.jenisCapaian || normalizeJenisFromSchedule(defaultMateri);
   if (jenis === "Iqra") {
-    if (!st.iqraJilid && !st.iqraHalaman && !st.iqraBarisMode) return "";
+    if (!st.iqraJilid && !st.iqraHalaman && !st.iqraBarisMode) {
+      return { text: "", nilaiBadge: "" };
+    }
     const jilid = st.iqraJilid || "Iqra 1";
     const hal = st.iqraHalaman || "1";
-    const baris = st.iqraBarisMode === "MANUAL"
-      ? (st.iqraBarisManual ? `Baris ${st.iqraBarisManual}` : "")
-      : (st.iqraBarisMode || "FULL 1 Halaman");
-    return `${jilid} • Hal ${hal}${baris ? ` (${baris})` : ""}`;
+    const baris =
+      st.iqraBarisMode === "MANUAL"
+        ? st.iqraBarisManual
+          ? `Baris ${st.iqraBarisManual}`
+          : ""
+        : st.iqraBarisMode || "FULL 1 Halaman";
+    return {
+      text: `${jilid} • Hal ${hal}${baris ? ` (${baris})` : ""}`,
+      nilaiBadge: resolveNilaiFromForm(st.nilaiMode, st.nilaiManual),
+    };
   }
   if (jenis === "Hafalan Al-Quran") {
-    if (!st.quranSurat && !st.quranAyat && !st.quranFull) return "";
-    const surat = st.quranSurat || "An-Naba";
-    const juz = st.quranJuz ? `${st.quranJuz} • ` : "";
-    const ayat = st.quranFull ? "FULL 1 Surat" : (st.quranAyat ? `Ayat ${st.quranAyat}` : "");
-    return `${juz}${surat}${ayat ? ` (${ayat})` : ""}`;
+    const items: QuranFormItem[] = Array.isArray(st.quranItems) && st.quranItems.length > 0
+      ? st.quranItems
+      : [makeDefaultQuranItem(st.quranJuz, st.quranSurat)];
+    const valid = items.filter((q) => q.quranSurat);
+    if (valid.length === 0) return { text: "", nilaiBadge: "" };
+    const nilaiResolved = computeAverageNilai(
+      valid.map((q) => ({ nilai: resolveNilaiFromForm(q.nilaiMode, q.nilaiManual) }))
+    );
+    if (valid.length === 1) {
+      const q = valid[0];
+      const juz = q.quranJuz ? `${q.quranJuz} • ` : "";
+      const ayat = q.quranFull ? "FULL 1 Surat" : q.quranAyat ? `Ayat ${q.quranAyat}` : "";
+      return {
+        text: `${juz}${q.quranSurat}${ayat ? ` (${ayat})` : ""}`,
+        nilaiBadge: nilaiResolved,
+      };
+    }
+    const ringkas = valid
+      .map((q) => {
+        const ayat = q.quranFull ? "FULL" : q.quranAyat ? `${q.quranAyat}` : "";
+        return `${q.quranSurat}${ayat ? ` (${ayat})` : ""}`;
+      })
+      .join(", ");
+    return {
+      text: `${valid.length} surat: ${ringkas}`,
+      nilaiBadge: nilaiResolved,
+    };
   }
-  return [st.doaAdab || "", st.catatanGuru || ""].filter(Boolean).join(" — ");
+  return {
+    text: [st.doaAdab || "", st.catatanGuru || ""].filter(Boolean).join(" — "),
+    nilaiBadge: resolveNilaiFromForm(st.nilaiMode, st.nilaiManual),
+  };
 }
 
 export default function RuangKelasWorkspace({
@@ -103,12 +205,15 @@ export default function RuangKelasWorkspace({
   const [dokDesk, setDokDesk] = useState("");
   const [dokUrl, setDokUrl] = useState("");
 
-  // State khusus tab Atur Infaq per kelas
-  const [filterInfaq, setFilterInfaq] = useState<"SEMUA" | "BELUM" | "LUNAS">("SEMUA");
+  // State khusus tab Atur Infaq & Rekap Bulanan per kelas
+  const [filterInfaq, setFilterInfaq] = useState<"SEMUA" | "HARI_INI" | "BELUM" | "LUNAS">("SEMUA");
   const [cariInfaq, setCariInfaq] = useState("");
   const [sendingAlert, setSendingAlert] = useState(false);
   const [waLinksModal, setWaLinksModal] = useState<{ nama: string; noWa: string; url: string }[] | null>(null);
   const [showRekKelas, setShowRekKelas] = useState(false);
+  const [infaqEditTarget, setInfaqEditTarget] = useState<InfaqEditTarget | null>(null);
+  const [rekapInitTab, setRekapInitTab] = useState<"ringkasan" | "presensi" | "capaian" | "infaq">("ringkasan");
+  const [rekapInitFilter, setRekapInitFilter] = useState<"SEMUA" | "HARI_INI" | "LUNAS" | "BELUM">("SEMUA");
 
   const waliTarget =
     (data?.staff || []).find((st: any) => st.waliKelas === kelas) ||
@@ -175,6 +280,23 @@ export default function RuangKelasWorkspace({
       if (existing) {
         const rawBaris = existing.iqraBaris || "FULL 1 Halaman";
         const isPresetBaris = PILIHAN_BARIS_IQRA.includes(rawBaris) && rawBaris !== "MANUAL";
+        const parsedQ = parseQuranList(existing);
+        const qItems: QuranFormItem[] =
+          parsedQ.length > 0
+            ? parsedQ.map((q) => {
+                const nSplit = splitNilaiToForm(q.nilai || (parsedQ.length === 1 ? existing.nilai : ""));
+                return {
+                  quranJuz: q.quranJuz || "Juz 30",
+                  quranSurat: q.quranSurat || "An-Naba",
+                  quranFull: q.quranAyat === "FULL 1 Surat",
+                  quranAyat: q.quranAyat === "FULL 1 Surat" ? "" : q.quranAyat || "",
+                  nilaiMode: nSplit.nilaiMode,
+                  nilaiManual: nSplit.nilaiManual,
+                };
+              })
+            : [makeDefaultQuranItem()];
+        const overallNilai = splitNilaiToForm(existing.nilai);
+
         nextState[s.id] = {
           alreadySaved: true,
           statusHadir: existing.statusHadir || "Masuk",
@@ -183,10 +305,9 @@ export default function RuangKelasWorkspace({
           iqraHalaman: existing.iqraHalaman || "1",
           iqraBarisMode: isPresetBaris ? rawBaris : "MANUAL",
           iqraBarisManual: isPresetBaris ? "" : rawBaris.replace(/^Baris\s*/i, ""),
-          quranJuz: existing.quranJuz || "Juz 30",
-          quranSurat: existing.quranSurat || "An-Naba",
-          quranFull: existing.quranAyat === "FULL 1 Surat",
-          quranAyat: existing.quranAyat === "FULL 1 Surat" ? "" : (existing.quranAyat || ""),
+          quranItems: qItems,
+          nilaiMode: overallNilai.nilaiMode,
+          nilaiManual: overallNilai.nilaiManual,
           doaAdab: existing.doaAdab || DOA_HARIAN_KELAS_A[0],
           catatanGuru: existing.catatanGuru || "",
           poinInput: isKelasB
@@ -207,10 +328,9 @@ export default function RuangKelasWorkspace({
           iqraHalaman: "1",
           iqraBarisMode: "FULL 1 Halaman",
           iqraBarisManual: "",
-          quranJuz: "Juz 30",
-          quranSurat: "An-Naba",
-          quranFull: false,
-          quranAyat: "",
+          quranItems: [makeDefaultQuranItem()],
+          nilaiMode: "",
+          nilaiManual: "",
           doaAdab: DOA_HARIAN_KELAS_A[0],
           catatanGuru: "",
           poinInput: isKelasB ? {} : null,
@@ -240,6 +360,39 @@ export default function RuangKelasWorkspace({
     setExpandedMap((prev) => ({ ...prev, [santriId]: !prev[santriId] }));
   };
 
+  const updateQuranItem = (santriId: number, idx: number, patch: Partial<QuranFormItem>) => {
+    setFormState((prev) => {
+      const row = prev[santriId] || { statusHadir: "Masuk", quranItems: [makeDefaultQuranItem()] };
+      const list: QuranFormItem[] = Array.isArray(row.quranItems) && row.quranItems.length > 0
+        ? [...row.quranItems]
+        : [makeDefaultQuranItem()];
+      list[idx] = { ...list[idx], ...patch };
+      return { ...prev, [santriId]: { ...row, quranItems: list } };
+    });
+  };
+
+  const addQuranItem = (santriId: number) => {
+    setFormState((prev) => {
+      const row = prev[santriId] || { statusHadir: "Masuk", quranItems: [makeDefaultQuranItem()] };
+      const list: QuranFormItem[] = Array.isArray(row.quranItems) && row.quranItems.length > 0
+        ? [...row.quranItems]
+        : [makeDefaultQuranItem()];
+      const last = list[list.length - 1] || makeDefaultQuranItem();
+      list.push(makeDefaultQuranItem(last.quranJuz || "Juz 30", getNextSurat(last.quranSurat)));
+      return { ...prev, [santriId]: { ...row, quranItems: list } };
+    });
+  };
+
+  const removeQuranItem = (santriId: number, idx: number) => {
+    setFormState((prev) => {
+      const row = prev[santriId] || { statusHadir: "Masuk", quranItems: [makeDefaultQuranItem()] };
+      const list: QuranFormItem[] = Array.isArray(row.quranItems) ? [...row.quranItems] : [];
+      if (list.length <= 1) return prev;
+      list.splice(idx, 1);
+      return { ...prev, [santriId]: { ...row, quranItems: list } };
+    });
+  };
+
   const tandaiSemuaMasuk = () => {
     setFormState((prev) => {
       const next = { ...prev };
@@ -249,8 +402,9 @@ export default function RuangKelasWorkspace({
             iqraJilid: "Iqra 1",
             iqraHalaman: "1",
             iqraBarisMode: "FULL 1 Halaman",
-            quranJuz: "Juz 30",
-            quranSurat: "An-Naba",
+            quranItems: [makeDefaultQuranItem()],
+            nilaiMode: "",
+            nilaiManual: "",
             doaAdab: DOA_HARIAN_KELAS_A[0],
             poinInput: isKelasB ? {} : null,
           }),
@@ -277,6 +431,20 @@ export default function RuangKelasWorkspace({
         ? (st.iqraBarisManual?.trim() ? `Baris ${st.iqraBarisManual.trim()}` : "")
         : (st.iqraBarisMode || "FULL 1 Halaman");
 
+      const qItemsRaw: QuranFormItem[] = Array.isArray(st.quranItems) && st.quranItems.length > 0
+        ? st.quranItems
+        : [makeDefaultQuranItem()];
+      const quranList = qItemsRaw.map((qi) => ({
+        quranJuz: qi.quranJuz || "Juz 30",
+        quranSurat: qi.quranSurat || "An-Naba",
+        quranAyat: qi.quranFull ? "FULL 1 Surat" : (qi.quranAyat?.trim() || ""),
+        nilai: resolveNilaiFromForm(qi.nilaiMode, qi.nilaiManual),
+      }));
+      const nilaiFinal =
+        jenisCapaian === "Hafalan Al-Quran"
+          ? computeAverageNilai(quranList)
+          : resolveNilaiFromForm(st.nilaiMode, st.nilaiManual);
+
       return {
         tanggal,
         santriId: s.id,
@@ -286,9 +454,11 @@ export default function RuangKelasWorkspace({
         iqraJilid: st.iqraJilid || "Iqra 1",
         iqraHalaman: st.iqraHalaman || "1",
         iqraBaris,
-        quranJuz: st.quranJuz || "Juz 30",
-        quranSurat: st.quranSurat || "An-Naba",
-        quranAyat: st.quranFull ? "FULL 1 Surat" : (st.quranAyat?.trim() || ""),
+        quranJuz: quranList[0]?.quranJuz || "Juz 30",
+        quranSurat: quranList[0]?.quranSurat || "An-Naba",
+        quranAyat: quranList[0]?.quranAyat || "",
+        quranList,
+        nilai: nilaiFinal,
         doaAdab: st.doaAdab || DOA_HARIAN_KELAS_A[0],
         catatanGuru: st.catatanGuru || "",
         poinInput: isKelasB && statusHadir === "Masuk" ? (st.poinInput || {}) : null,
@@ -325,26 +495,55 @@ export default function RuangKelasWorkspace({
     setSavingAll(false);
   };
 
+  const todayWib = getTodayWib();
+  const currentMonthWib = getCurrentMonthWib();
+  const classNominalDefault = Number(waliTarget?.nominalInfaq || 50000);
+  const updaterName = staffUser?.nama || waliTarget?.nama || `Wali Kelas ${kelas}`;
+
   const toggleInfaqQuick = async (s: any) => {
-    const next = s.statusInfaqBulanIni === "LUNAS" ? "BELUM" : "LUNAS";
+    const rec = resolveInfaqRecordForMonth(s, data?.infaqLog || [], currentMonthWib, classNominalDefault);
+    const next = rec.status === "LUNAS" ? "BELUM" : "LUNAS";
     await fetch("/api/sim", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "UPDATE_STATUS_INFAQ_SANTRI", payload: { santriId: s.id, statusInfaqBulanIni: next } }),
+      body: JSON.stringify({
+        action: "UPDATE_STATUS_INFAQ_SANTRI",
+        payload: {
+          santriId: s.id,
+          bulan: currentMonthWib,
+          statusInfaqBulanIni: next,
+          tanggalBayar: next === "LUNAS" ? todayWib : "",
+          nominal: next === "LUNAS" ? classNominalDefault : 0,
+          metode: next === "LUNAS" ? "Tunai" : "",
+          catatan: rec.catatan || "",
+          updatedBy: updaterName,
+        },
+      }),
     });
     onRefresh();
-    notify(`Infaq ${s.nama} ditandai ${next === "LUNAS" ? "LUNAS" : "BELUM LUNAS"}.`, next === "LUNAS" ? "success" : "warning");
+    notify(
+      next === "LUNAS"
+        ? `Infaq ${s.nama} ditandai LUNAS hari ini (${formatRupiah(classNominalDefault)}).`
+        : `Infaq ${s.nama} ditandai BELUM LUNAS.`,
+      next === "LUNAS" ? "success" : "warning"
+    );
+  };
+
+  const openRekapShortcut = (tab: "ringkasan" | "presensi" | "capaian" | "infaq", filt: "SEMUA" | "HARI_INI" | "LUNAS" | "BELUM" = "SEMUA") => {
+    setRekapInitTab(tab);
+    setRekapInitFilter(filt);
+    setSubMenu("rekap");
   };
 
   const bulkInfaqKelas = async (targetStatus: "LUNAS" | "BELUM") => {
     if (allSantriKelas.length === 0) return;
     const ok = await askConfirm({
-      title: targetStatus === "BELUM" ? `Reset Infaq Kelas ${kelas}?` : `Tandai Semua Lunas (Kelas ${kelas})?`,
+      title: targetStatus === "BELUM" ? `Reset Infaq Kelas ${kelas} (${formatBulanIndo(currentMonthWib)})?` : `Tandai Semua Lunas (Kelas ${kelas})?`,
       message:
         targetStatus === "BELUM"
-          ? `Seluruh ${allSantriKelas.length} santri di Kelas ${kelas} akan diubah menjadi BELUM LUNAS (cocok saat memulai bulan baru).`
-          : `Seluruh ${allSantriKelas.length} santri di Kelas ${kelas} akan ditandai LUNAS.`,
-      confirmText: targetStatus === "BELUM" ? "Ya, Reset Bulan Baru" : "Ya, Tandai Semua Lunas",
+          ? `Seluruh ${allSantriKelas.length} santri di Kelas ${kelas} untuk bulan ${formatBulanIndo(currentMonthWib)} akan diubah menjadi BELUM LUNAS. Riwayat bulan sebelumnya tetap tersimpan aman untuk laporan Bendahara.`
+          : `Santri Kelas ${kelas} yang belum lunas akan ditandai LUNAS hari ini (${formatTanggalIndo(todayWib)}) dengan nominal ${formatRupiah(classNominalDefault)}.`,
+      confirmText: targetStatus === "BELUM" ? "Ya, Reset Bulan Ini" : "Ya, Tandai Semua Lunas",
       danger: targetStatus === "BELUM",
     });
     if (!ok) return;
@@ -353,7 +552,15 @@ export default function RuangKelasWorkspace({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "BULK_STATUS_INFAQ_KELAS",
-        payload: { kelas, statusInfaqBulanIni: targetStatus },
+        payload: {
+          kelas,
+          bulan: currentMonthWib,
+          statusInfaqBulanIni: targetStatus,
+          tanggalBayar: targetStatus === "LUNAS" ? todayWib : "",
+          nominal: targetStatus === "LUNAS" ? classNominalDefault : 0,
+          metode: targetStatus === "LUNAS" ? "Tunai" : "",
+          updatedBy: updaterName,
+        },
       }),
     });
     const json = await res.json();
@@ -511,11 +718,32 @@ export default function RuangKelasWorkspace({
   const top3Hadir = [...santriKelas].sort((a, b) => (b.totalHadir || 0) - (a.totalHadir || 0)).slice(0, 3);
   const bottomThree = [...santriKelas].sort((a, b) => (a.totalPoin || 0) - (b.totalPoin || 0)).slice(0, 3);
 
-  const totalLunasKelas = allSantriKelas.filter((s: any) => s.statusInfaqBulanIni === "LUNAS").length;
+  const infaqResolvedMap = new Map<number, ReturnType<typeof resolveInfaqRecordForMonth>>();
+  for (const s of allSantriKelas) {
+    infaqResolvedMap.set(
+      Number(s.id),
+      resolveInfaqRecordForMonth(s, data?.infaqLog || [], currentMonthWib, classNominalDefault)
+    );
+  }
+  const lunasKelasArr = allSantriKelas.filter((s: any) => infaqResolvedMap.get(Number(s.id))?.status === "LUNAS");
+  const paidTodayKelasArr = lunasKelasArr.filter((s: any) => infaqResolvedMap.get(Number(s.id))?.tanggalBayar === todayWib);
+  const totalLunasKelas = lunasKelasArr.length;
   const totalBelumKelas = allSantriKelas.length - totalLunasKelas;
+  const totalRpHariIni = paidTodayKelasArr.reduce(
+    (sum: number, s: any) => sum + (infaqResolvedMap.get(Number(s.id))?.nominal || 0),
+    0
+  );
+  const totalRpBulanIni = lunasKelasArr.reduce(
+    (sum: number, s: any) => sum + (infaqResolvedMap.get(Number(s.id))?.nominal || 0),
+    0
+  );
+  const totalRpBelum = totalBelumKelas * classNominalDefault;
+
   const santriInfaqList = allSantriKelas.filter((s: any) => {
-    if (filterInfaq === "LUNAS" && s.statusInfaqBulanIni !== "LUNAS") return false;
-    if (filterInfaq === "BELUM" && s.statusInfaqBulanIni === "LUNAS") return false;
+    const rec = infaqResolvedMap.get(Number(s.id));
+    if (filterInfaq === "HARI_INI" && !(rec?.status === "LUNAS" && rec?.tanggalBayar === todayWib)) return false;
+    if (filterInfaq === "LUNAS" && rec?.status !== "LUNAS") return false;
+    if (filterInfaq === "BELUM" && rec?.status === "LUNAS") return false;
     if (cariInfaq.trim()) {
       const q = cariInfaq.toLowerCase();
       return s.nama.toLowerCase().includes(q) || (s.namaOrtu || "").toLowerCase().includes(q);
@@ -529,6 +757,7 @@ export default function RuangKelasWorkspace({
     { id: "jadwal", label: "Atur Jadwal" },
     { id: "santri", label: "Data Santri" },
     { id: "infaq", label: "Atur Infaq" },
+    { id: "rekap", label: "Rekap Bulanan" },
     { id: "dokumentasi", label: "Dokumentasi" },
   ];
 
@@ -560,7 +789,7 @@ export default function RuangKelasWorkspace({
       </div>
 
       {/* Sub-Menu Pill Rounded */}
-      <div className={`grid grid-cols-2 sm:grid-cols-3 ${isKelasB ? "lg:grid-cols-6" : "lg:grid-cols-5"} gap-2`}>
+      <div className={`grid grid-cols-2 sm:grid-cols-4 ${isKelasB ? "lg:grid-cols-7" : "lg:grid-cols-6"} gap-2`}>
         {subMenus.map((m) => (
           <button
             key={m.id}
@@ -633,10 +862,9 @@ export default function RuangKelasWorkspace({
                   iqraHalaman: "1",
                   iqraBarisMode: "FULL 1 Halaman",
                   iqraBarisManual: "",
-                  quranJuz: "Juz 30",
-                  quranSurat: "An-Naba",
-                  quranFull: false,
-                  quranAyat: "",
+                  quranItems: [makeDefaultQuranItem()],
+                  nilaiMode: "",
+                  nilaiManual: "",
                   doaAdab: DOA_HARIAN_KELAS_A[0],
                   catatanGuru: "",
                   poinInput: isKelasB ? {} : null,
@@ -649,7 +877,13 @@ export default function RuangKelasWorkspace({
                 const previewPoinB = isKelasB && isMasuk
                   ? 3 + (pIn.menulis ? 10 : 0) + (pIn.sholatRapih ? 5 : 0) + (pIn.sholatBercanda ? -10 : 0) + (pIn.bercandaBelajar ? -5 : 0)
                   : 0;
-                const summary = isMasuk ? getCapaianSummary(st, defaultMateri) : "";
+                const summaryInfo = isMasuk ? getCapaianSummaryInfo(st, defaultMateri) : { text: "", nilaiBadge: "" };
+                const quranItemsRow: QuranFormItem[] = Array.isArray(st.quranItems) && st.quranItems.length > 0
+                  ? st.quranItems
+                  : [makeDefaultQuranItem()];
+                const avgQuranNilai = computeAverageNilai(
+                  quranItemsRow.map((qi) => ({ nilai: resolveNilaiFromForm(qi.nilaiMode, qi.nilaiManual) }))
+                );
 
                 return (
                   <div
@@ -712,9 +946,14 @@ export default function RuangKelasWorkspace({
                                   Hari ini: {previewPoinB > 0 ? `+${previewPoinB}` : previewPoinB}
                                 </span>
                               )}
-                              {summary && !isOpen && (
-                                <span className="text-slate-500 truncate max-w-[210px] sm:max-w-xs">
-                                  {summary}
+                              {summaryInfo.text && !isOpen && (
+                                <span className="text-slate-500 truncate max-w-[200px] sm:max-w-sm">
+                                  {summaryInfo.text}
+                                </span>
+                              )}
+                              {summaryInfo.nilaiBadge && !isOpen && (
+                                <span className="font-bold px-2 py-0.5 rounded-full bg-amber-50 text-[#0F5132] border border-[#D4AF37]/60 text-[10px] shrink-0">
+                                  Nilai: {summaryInfo.nilaiBadge}
                                 </span>
                               )}
                             </>
@@ -813,104 +1052,229 @@ export default function RuangKelasWorkspace({
                         </div>
 
                         {jenisAktif === "Iqra" ? (
-                          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-                            <select
-                              value={st.iqraJilid || "Iqra 1"}
-                              onChange={(e) => updateRow(s.id, { iqraJilid: e.target.value })}
-                              className="app-select px-3 py-2.5 text-xs font-bold rounded-xl border border-slate-200 w-full sm:w-auto"
-                            >
-                              {["Iqra 1", "Iqra 2", "Iqra 3", "Iqra 4", "Iqra 5", "Iqra 6"].map((iq) => (
-                                <option key={iq} value={iq}>{iq}</option>
-                              ))}
-                            </select>
-                            <select
-                              value={st.iqraHalaman || "1"}
-                              onChange={(e) => updateRow(s.id, { iqraHalaman: e.target.value })}
-                              className="app-select px-3 py-2.5 text-xs font-bold rounded-xl border border-slate-200 w-full sm:w-auto"
-                            >
-                              {Array.from({ length: 32 }, (_, i) => String(i + 1)).map((hal) => (
-                                <option key={hal} value={hal}>Hal {hal}</option>
-                              ))}
-                            </select>
-                            <select
-                              value={st.iqraBarisMode || "FULL 1 Halaman"}
-                              onChange={(e) => updateRow(s.id, { iqraBarisMode: e.target.value })}
-                              className="app-select col-span-2 sm:col-span-1 px-3 py-2.5 text-xs font-bold rounded-xl border border-slate-200 w-full sm:w-auto"
-                            >
-                              {PILIHAN_BARIS_IQRA.map((b) => (
-                                <option key={b} value={b}>
-                                  {b === "FULL 1 Halaman" ? "★ FULL 1 Halaman" : b === "MANUAL" ? "Ketik baris manual..." : b}
-                                </option>
-                              ))}
-                            </select>
+                          <div className="space-y-2.5">
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              <RoundedSelect
+                                size="sm"
+                                value={st.iqraJilid || "Iqra 1"}
+                                onChange={(val) => updateRow(s.id, { iqraJilid: val })}
+                                options={["Iqra 1", "Iqra 2", "Iqra 3", "Iqra 4", "Iqra 5", "Iqra 6"].map((iq) => ({ value: iq, label: iq }))}
+                                ariaLabel="Jilid Iqra"
+                              />
+                              <RoundedSelect
+                                size="sm"
+                                value={st.iqraHalaman || "1"}
+                                onChange={(val) => updateRow(s.id, { iqraHalaman: val })}
+                                options={Array.from({ length: 32 }, (_, i) => ({ value: String(i + 1), label: `Hal ${i + 1}` }))}
+                                searchPlaceholder="Cari halaman..."
+                                ariaLabel="Halaman Iqra"
+                              />
+                              <RoundedSelect
+                                size="sm"
+                                className="col-span-2"
+                                value={st.iqraBarisMode || "FULL 1 Halaman"}
+                                onChange={(val) => updateRow(s.id, { iqraBarisMode: val })}
+                                options={PILIHAN_BARIS_IQRA.map((b) => ({
+                                  value: b,
+                                  label: b === "FULL 1 Halaman" ? "★ FULL 1 Halaman" : b === "MANUAL" ? "Ketik baris manual..." : b,
+                                }))}
+                                searchPlaceholder="Cari baris..."
+                                ariaLabel="Baris Iqra"
+                              />
+                            </div>
                             {st.iqraBarisMode === "MANUAL" && (
                               <input
                                 type="text"
-                                placeholder="Contoh: 2-5"
+                                placeholder="Contoh baris: 2-5"
                                 value={st.iqraBarisManual || ""}
                                 onChange={(e) => updateRow(s.id, { iqraBarisManual: e.target.value })}
-                                className="app-input col-span-2 sm:col-span-1 px-3 py-2.5 text-xs rounded-xl border border-slate-200 bg-white w-full sm:w-32"
+                                className="app-input px-3.5 py-2 text-xs rounded-2xl border border-slate-200 bg-white w-full sm:w-44"
                               />
                             )}
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[11px] font-bold text-slate-600">Nilai:</span>
+                              <RoundedSelect
+                                size="sm"
+                                className="w-56"
+                                value={st.nilaiMode || ""}
+                                onChange={(val) => updateRow(s.id, { nilaiMode: val })}
+                                options={PILIHAN_NILAI}
+                                placeholder="Pilih Nilai..."
+                                searchable={false}
+                                ariaLabel="Nilai Iqra"
+                              />
+                              {st.nilaiMode === "MANUAL" && (
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  placeholder="0–100"
+                                  value={st.nilaiManual || ""}
+                                  onChange={(e) => updateRow(s.id, { nilaiManual: e.target.value })}
+                                  className="app-input px-3 py-2 text-xs font-bold rounded-2xl border border-slate-200 bg-white w-24"
+                                />
+                              )}
+                            </div>
                           </div>
                         ) : jenisAktif === "Hafalan Al-Quran" ? (
-                          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-                            <select
-                              value={st.quranJuz || "Juz 30"}
-                              onChange={(e) => updateRow(s.id, { quranJuz: e.target.value })}
-                              className="app-select px-3 py-2.5 text-xs font-bold rounded-xl border border-slate-200 w-full sm:w-auto"
-                            >
-                              {Array.from({ length: 30 }, (_, i) => `Juz ${i + 1}`).map((j) => (
-                                <option key={j} value={j}>{j}</option>
-                              ))}
-                            </select>
-                            <select
-                              value={st.quranSurat || "An-Naba"}
-                              onChange={(e) => updateRow(s.id, { quranSurat: e.target.value })}
-                              className="app-select px-3 py-2.5 text-xs font-bold rounded-xl border border-slate-200 w-full sm:w-auto"
-                            >
-                              {SURAT_JUZ_30_DAN_UMUM.map((sr) => (
-                                <option key={sr} value={sr}>{sr}</option>
-                              ))}
-                            </select>
-                            <input
-                              type="text"
-                              disabled={!!st.quranFull}
-                              placeholder="Ayat (mis: 1-5)"
-                              value={st.quranFull ? "FULL 1 Surat" : (st.quranAyat || "")}
-                              onChange={(e) => updateRow(s.id, { quranAyat: e.target.value })}
-                              className="app-input px-3 py-2.5 text-xs rounded-xl border border-slate-200 bg-white w-full sm:w-32 disabled:bg-amber-50 disabled:font-bold disabled:text-amber-900"
-                            />
+                          <div className="space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <span className="font-bold text-[#0F4C5C]">
+                                Setoran Al-Qur&apos;an sekali duduk <span className="font-medium text-slate-500">(bisa lebih dari 2 surat)</span>
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 font-bold">
+                                  {quranItemsRow.length} surat
+                                </span>
+                                {avgQuranNilai && (
+                                  <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-[#D4AF37]/60 text-[#0F5132] font-extrabold">
+                                    Rata-rata: {avgQuranNilai}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {quranItemsRow.map((qi, qIdx) => (
+                              <div
+                                key={qIdx}
+                                className="p-3 rounded-2xl bg-white border border-slate-200/90 shadow-sm space-y-2"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#0F5132]">
+                                    <span className="w-5 h-5 rounded-lg bg-emerald-50 border border-emerald-200 inline-flex items-center justify-center text-[10px]">
+                                      {qIdx + 1}
+                                    </span>
+                                    Surat {qIdx + 1}
+                                  </span>
+                                  {quranItemsRow.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => removeQuranItem(s.id, qIdx)}
+                                      className="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold hover:bg-rose-100 transition"
+                                    >
+                                      ✕ Hapus
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center">
+                                  <RoundedSelect
+                                    size="sm"
+                                    className="col-span-1 sm:col-span-2"
+                                    value={qi.quranJuz || "Juz 30"}
+                                    onChange={(val) => updateQuranItem(s.id, qIdx, { quranJuz: val })}
+                                    options={Array.from({ length: 30 }, (_, i) => ({ value: `Juz ${i + 1}`, label: `Juz ${i + 1}` }))}
+                                    searchPlaceholder="Cari juz..."
+                                    ariaLabel={`Juz surat ${qIdx + 1}`}
+                                  />
+                                  <RoundedSelect
+                                    size="sm"
+                                    className="col-span-1 sm:col-span-3"
+                                    value={qi.quranSurat || "An-Naba"}
+                                    onChange={(val) => updateQuranItem(s.id, qIdx, { quranSurat: val })}
+                                    options={SURAT_JUZ_30_DAN_UMUM.map((sr) => ({ value: sr, label: sr }))}
+                                    searchPlaceholder="Cari nama surat..."
+                                    ariaLabel={`Nama surat ${qIdx + 1}`}
+                                  />
+                                  <div className="col-span-2 sm:col-span-4 flex items-center gap-1.5">
+                                    <input
+                                      type="text"
+                                      disabled={!!qi.quranFull}
+                                      placeholder="Ayat (mis: 1-5)"
+                                      value={qi.quranFull ? "FULL 1 Surat" : (qi.quranAyat || "")}
+                                      onChange={(e) => updateQuranItem(s.id, qIdx, { quranAyat: e.target.value })}
+                                      className="app-input flex-1 min-w-0 px-3 py-2 text-xs rounded-2xl border border-slate-200 bg-white disabled:bg-amber-50 disabled:font-bold disabled:text-amber-900"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => updateQuranItem(s.id, qIdx, { quranFull: !qi.quranFull })}
+                                      className={`px-3 py-2 text-xs font-bold rounded-2xl border whitespace-nowrap transition shrink-0 ${
+                                        qi.quranFull
+                                          ? "bg-[#D4AF37] text-slate-950 border-[#D4AF37]"
+                                          : "bg-slate-50 text-slate-700 border-slate-200 hover:border-[#D4AF37]"
+                                      }`}
+                                    >
+                                      ★ FULL
+                                    </button>
+                                  </div>
+                                  <div className="col-span-2 sm:col-span-3 flex items-center gap-1.5">
+                                    <RoundedSelect
+                                      size="sm"
+                                      className="flex-1 min-w-0"
+                                      value={qi.nilaiMode || ""}
+                                      onChange={(val) => updateQuranItem(s.id, qIdx, { nilaiMode: val })}
+                                      options={PILIHAN_NILAI}
+                                      placeholder="Nilai..."
+                                      searchable={false}
+                                      ariaLabel={`Nilai surat ${qIdx + 1}`}
+                                    />
+                                    {qi.nilaiMode === "MANUAL" && (
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={100}
+                                        placeholder="0-100"
+                                        value={qi.nilaiManual || ""}
+                                        onChange={(e) => updateQuranItem(s.id, qIdx, { nilaiManual: e.target.value })}
+                                        className="app-input w-20 px-2.5 py-2 text-xs font-bold rounded-2xl border border-slate-200 bg-white shrink-0"
+                                      />
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+
                             <button
                               type="button"
-                              onClick={() => updateRow(s.id, { quranFull: !st.quranFull })}
-                              className={`px-3.5 py-2.5 text-xs font-bold rounded-xl border whitespace-nowrap transition ${
-                                st.quranFull
-                                  ? "bg-[#D4AF37] text-slate-950 border-[#D4AF37]"
-                                  : "bg-white text-slate-700 border-slate-200"
-                              }`}
+                              onClick={() => addQuranItem(s.id)}
+                              className="w-full py-2.5 px-4 rounded-2xl border-2 border-dashed border-[#0F5132]/40 bg-emerald-50/40 hover:bg-emerald-50 hover:border-[#0F5132] text-[#0F5132] text-xs font-extrabold transition flex items-center justify-center gap-1.5"
                             >
-                              ★ FULL
+                              <span>+ Tambah Surat Lagi (Setoran Sekali Duduk)</span>
                             </button>
                           </div>
                         ) : (
-                          <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
-                            <select
-                              value={st.doaAdab || DOA_HARIAN_KELAS_A[0]}
-                              onChange={(e) => updateRow(s.id, { doaAdab: e.target.value })}
-                              className="app-select px-3 py-2.5 text-xs font-bold rounded-xl border border-slate-200"
-                            >
-                              {DOA_HARIAN_KELAS_A.map((d) => (
-                                <option key={d} value={d}>{d}</option>
-                              ))}
-                            </select>
-                            <input
-                              type="text"
-                              placeholder="Catatan hafalan doa / adab..."
-                              value={st.catatanGuru || ""}
-                              onChange={(e) => updateRow(s.id, { catatanGuru: e.target.value })}
-                              className="app-input px-3 py-2.5 text-xs rounded-xl border border-slate-200 bg-white flex-1 w-full"
-                            />
+                          <div className="space-y-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                              <RoundedSelect
+                                size="sm"
+                                className="sm:col-span-5"
+                                value={st.doaAdab || DOA_HARIAN_KELAS_A[0]}
+                                onChange={(val) => updateRow(s.id, { doaAdab: val })}
+                                options={DOA_HARIAN_KELAS_A.map((d) => ({ value: d, label: d }))}
+                                searchPlaceholder="Cari doa / adab..."
+                                ariaLabel="Pilih doa atau adab"
+                              />
+                              <div className="sm:col-span-4 flex items-center gap-1.5">
+                                <RoundedSelect
+                                  size="sm"
+                                  className="flex-1 min-w-0"
+                                  value={st.nilaiMode || ""}
+                                  onChange={(val) => updateRow(s.id, { nilaiMode: val })}
+                                  options={PILIHAN_NILAI}
+                                  placeholder="Nilai..."
+                                  searchable={false}
+                                  ariaLabel="Nilai doa atau adab"
+                                />
+                                {st.nilaiMode === "MANUAL" && (
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    placeholder="0-100"
+                                    value={st.nilaiManual || ""}
+                                    onChange={(e) => updateRow(s.id, { nilaiManual: e.target.value })}
+                                    className="app-input w-20 px-2.5 py-2 text-xs font-bold rounded-2xl border border-slate-200 bg-white shrink-0"
+                                  />
+                                )}
+                              </div>
+                              <input
+                                type="text"
+                                placeholder="Catatan..."
+                                value={st.catatanGuru || ""}
+                                onChange={(e) => updateRow(s.id, { catatanGuru: e.target.value })}
+                                className="app-input sm:col-span-3 px-3 py-2 text-xs rounded-2xl border border-slate-200 bg-white w-full"
+                              />
+                            </div>
                           </div>
                         )}
 
@@ -1039,23 +1403,25 @@ export default function RuangKelasWorkspace({
               return (
                 <div key={hari} className="flex items-center justify-between p-3.5 rounded-2xl border border-slate-200 bg-slate-50 gap-2">
                   <span className="font-extrabold text-xs sm:text-sm text-slate-800">{hari}</span>
-                  <select
+                  <RoundedSelect
+                    size="sm"
+                    className="w-44 sm:w-48"
                     value={current?.materi || (kelas === "C" ? "Hafalan Al-Quran" : "Iqra")}
-                    onChange={async (e) => {
+                    onChange={async (val) => {
                       await fetch("/api/sim", {
                         method: "POST", headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({
                           action: "SAVE_JADWAL",
-                          payload: { kelas, subKelas: kelas === "A" ? subKelasJadwal : "UMUM", hari, materi: e.target.value },
+                          payload: { kelas, subKelas: kelas === "A" ? subKelasJadwal : "UMUM", hari, materi: val },
                         }),
                       });
                       onRefresh();
                       notify(`Jadwal ${hari} diperbarui.`, "success");
                     }}
-                    className="app-select px-3 py-2 text-xs font-bold rounded-xl border border-slate-200 text-[#0F5132]"
-                  >
-                    {MATERI_JADWAL.map((m) => <option key={m} value={m}>{m}</option>)}
-                  </select>
+                    options={MATERI_JADWAL.map((m) => ({ value: m, label: m }))}
+                    searchable={false}
+                    ariaLabel={`Jadwal hari ${hari}`}
+                  />
                 </div>
               );
             })}
@@ -1126,21 +1492,71 @@ export default function RuangKelasWorkspace({
       {/* ATUR INFAQ PER KELAS (A / B / C) */}
       {subMenu === "infaq" && (
         <div className="space-y-4">
-          {/* Ringkasan Lunas vs Belum */}
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm text-center">
-              <p className="text-[11px] font-bold text-slate-500">Total Santri</p>
-              <p className="text-xl sm:text-2xl font-extrabold text-[#0F4C5C] mt-0.5">{allSantriKelas.length}</p>
+          {/* Ringkasan Bayar Hari Ini & Bulan Ini (siap lapor Bendahara) */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setFilterInfaq(filterInfaq === "HARI_INI" ? "SEMUA" : "HARI_INI")}
+              className="text-left p-3.5 rounded-2xl bg-gradient-to-br from-[#0F5132] to-[#0F4C5C] text-white shadow-sm hover:shadow-md transition"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#E6C768]">Bayar Hari Ini</p>
+              <p className="text-lg sm:text-2xl font-extrabold mt-0.5">{paidTodayKelasArr.length} santri</p>
+              <p className="text-[11px] font-bold text-emerald-100">{formatRupiah(totalRpHariIni)}</p>
+            </button>
+            <div className="bg-emerald-50 p-3.5 rounded-2xl border border-emerald-200 shadow-sm">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Lunas ({formatBulanIndo(currentMonthWib)})</p>
+              <p className="text-lg sm:text-2xl font-extrabold text-[#0F5132] mt-0.5">{totalLunasKelas}/{allSantriKelas.length}</p>
+              <p className="text-[11px] font-bold text-emerald-800">{formatRupiah(totalRpBulanIni)}</p>
             </div>
-            <div className="bg-emerald-50 p-3.5 rounded-2xl border border-emerald-200 shadow-sm text-center">
-              <p className="text-[11px] font-bold text-emerald-700">Sudah Lunas</p>
-              <p className="text-xl sm:text-2xl font-extrabold text-[#0F5132] mt-0.5">{totalLunasKelas}</p>
+            <div className="bg-amber-50 p-3.5 rounded-2xl border border-amber-200 shadow-sm">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">Belum Lunas</p>
+              <p className="text-lg sm:text-2xl font-extrabold text-amber-900 mt-0.5">{totalBelumKelas} santri</p>
+              <p className="text-[11px] font-bold text-amber-800">{formatRupiah(totalRpBelum)}</p>
             </div>
-            <div className="bg-amber-50 p-3.5 rounded-2xl border border-amber-200 shadow-sm text-center">
-              <p className="text-[11px] font-bold text-amber-800">Belum Lunas</p>
-              <p className="text-xl sm:text-2xl font-extrabold text-amber-900 mt-0.5">{totalBelumKelas}</p>
-            </div>
+            <button
+              type="button"
+              onClick={() => openRekapShortcut("infaq", "SEMUA")}
+              className="text-left p-3.5 rounded-2xl bg-white border-2 border-[#D4AF37]/70 shadow-sm hover:bg-[#FAF6EC] transition flex flex-col justify-between"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#8C6D1A]">Laporan Bendahara</p>
+              <p className="text-xs sm:text-sm font-extrabold text-[#0F5132]">Lihat Tabel Rekap Sebulan →</p>
+              <p className="text-[10px] text-slate-500">Presensi, Tahsin, Tahfidz &amp; Infaq</p>
+            </button>
           </div>
+
+          {/* Daftar cepat nama santri yang sudah bayar / selesai diupdate HARI INI */}
+          {paidTodayKelasArr.length > 0 && (
+            <div className="bg-emerald-50/80 border border-emerald-200 p-3.5 rounded-2xl space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-extrabold text-[#0F5132]">
+                  ✓ Sudah Bayar / Diupdate Hari Ini ({formatTanggalIndo(todayWib)}) — {paidTodayKelasArr.length} santri ({formatRupiah(totalRpHariIni)})
+                </p>
+                <button
+                  type="button"
+                  onClick={() => openRekapShortcut("infaq", "HARI_INI")}
+                  className="text-[11px] font-bold text-[#0F4C5C] underline"
+                >
+                  Buka tabel &amp; cetak →
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {paidTodayKelasArr.map((s: any) => {
+                  const rec = infaqResolvedMap.get(Number(s.id));
+                  return (
+                    <span
+                      key={s.id}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-emerald-300 text-[11px] font-bold text-[#0F5132]"
+                    >
+                      <span>{s.nama}</span>
+                      <span className="text-[10px] text-slate-500 font-semibold">
+                        {formatRupiah(rec?.nominal || classNominalDefault)}{rec?.metode ? ` • ${rec.metode}` : ""}
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Kontrol Filter, Alert WA & Reset Bulan Baru */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
@@ -1148,6 +1564,7 @@ export default function RuangKelasWorkspace({
               <div className="flex flex-wrap gap-1.5">
                 {([
                   { id: "SEMUA", label: `Semua (${allSantriKelas.length})` },
+                  { id: "HARI_INI", label: `Hari Ini (${paidTodayKelasArr.length})` },
                   { id: "BELUM", label: `Belum (${totalBelumKelas})` },
                   { id: "LUNAS", label: `Lunas (${totalLunasKelas})` },
                 ] as const).map((f) => (
@@ -1247,12 +1664,18 @@ export default function RuangKelasWorkspace({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {santriInfaqList.map((s: any, idx: number) => {
-                const lunas = s.statusInfaqBulanIni === "LUNAS";
+                const rec = infaqResolvedMap.get(Number(s.id))!;
+                const lunas = rec.status === "LUNAS";
+                const paidToday = lunas && rec.tanggalBayar === todayWib;
                 return (
                   <div
                     key={s.id}
                     className={`bg-white p-4 rounded-2xl border shadow-sm flex items-center justify-between gap-3 transition ${
-                      lunas ? "border-emerald-200/90" : "border-amber-200"
+                      paidToday
+                        ? "border-[#0F5132] ring-1 ring-[#0F5132]/15 bg-emerald-50/20"
+                        : lunas
+                        ? "border-emerald-200/90"
+                        : "border-amber-200"
                     }`}
                   >
                     <div className="min-w-0 flex-1">
@@ -1261,15 +1684,29 @@ export default function RuangKelasWorkspace({
                         <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${lunas ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
                           {lunas ? "LUNAS" : "BELUM LUNAS"}
                         </span>
+                        {paidToday && (
+                          <span className="text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-[#0F4C5C] text-[#E6C768]">
+                            HARI INI
+                          </span>
+                        )}
                       </div>
                       <h4 className="text-sm font-extrabold text-slate-900 mt-1 truncate">{s.nama}</h4>
                       <p className="text-[11px] text-slate-500 truncate">
                         Wali: {s.namaOrtu} • WA: {s.noWaOrtu || "Belum ada"}
                       </p>
-                      {s.terakhirAlertInfaq && (
+                      {lunas ? (
+                        <p className="text-[10px] font-bold text-[#0F5132] mt-1">
+                          {rec.tanggalBayar
+                            ? `Dibayar: ${formatTanggalIndo(rec.tanggalBayar, true)} • ${rec.metode || "Tunai"} • ${formatRupiah(rec.nominal)}`
+                            : `Tercatat Lunas • ${formatRupiah(rec.nominal)} (tgl belum diisi)`}
+                        </p>
+                      ) : s.terakhirAlertInfaq ? (
                         <p className="text-[10px] text-emerald-700 font-semibold mt-0.5">
                           Alert terakhir: {s.terakhirAlertInfaq}
                         </p>
+                      ) : null}
+                      {rec.catatan && (
+                        <p className="text-[10px] text-slate-500 italic truncate">Catatan: {rec.catatan}</p>
                       )}
                     </div>
 
@@ -1284,6 +1721,24 @@ export default function RuangKelasWorkspace({
                         }`}
                       >
                         {lunas ? "Tandai Belum" : "✓ Lunas"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setInfaqEditTarget({
+                            santri: s,
+                            bulan: currentMonthWib,
+                            defaultNominal: classNominalDefault,
+                            status: rec.status,
+                            tanggalBayar: rec.tanggalBayar || todayWib,
+                            nominal: rec.nominal > 0 ? rec.nominal : classNominalDefault,
+                            metode: rec.metode || "Tunai",
+                            catatan: rec.catatan || "",
+                          })
+                        }
+                        className="px-3 py-1.5 rounded-xl bg-slate-100 text-[#0F4C5C] text-[10px] font-bold hover:bg-slate-200 transition whitespace-nowrap"
+                      >
+                        ✎ Detail / Tgl
                       </button>
                       {!lunas && (
                         <button
@@ -1336,6 +1791,29 @@ export default function RuangKelasWorkspace({
             </div>
           )}
         </div>
+      )}
+
+      {/* REKAP BULANAN (PRESENSI, TAHSIN, TAHFIDZ & INFAQ) */}
+      {subMenu === "rekap" && (
+        <RekapBulananView
+          mode="KELAS"
+          fixedKelas={kelas}
+          initialSubTab={rekapInitTab}
+          initialFilter={rekapInitFilter}
+          data={data}
+          staffUser={staffUser}
+          onRefresh={onRefresh}
+        />
+      )}
+
+      {/* Modal Detail / Tanggal Pembayaran Infaq */}
+      {infaqEditTarget && (
+        <InfaqDetailModal
+          target={infaqEditTarget}
+          updatedBy={updaterName}
+          onClose={() => setInfaqEditTarget(null)}
+          onSaved={onRefresh}
+        />
       )}
 
       {/* DOKUMENTASI */}

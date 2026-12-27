@@ -11,7 +11,8 @@ import PosterCarousel from "@/components/PosterCarousel";
 import PendaftaranModal from "@/components/PendaftaranModal";
 import AktivasiOrtuModal from "@/components/AktivasiOrtuModal";
 import { ToastProvider, useToast } from "@/components/ToastSystem";
-import { DAFTAR_MENU_INTERNAL, HARI_MINGGUAN, formatRupiah } from "@/lib/constants";
+import { DAFTAR_MENU_INTERNAL, HARI_MINGGUAN, formatRupiah, parseQuranList } from "@/lib/constants";
+import RoundedSelect from "@/components/RoundedSelect";
 import { normalizeDriveImageUrl } from "@/lib/drive";
 
 function formatCapaianText(pr: any): string {
@@ -23,6 +24,19 @@ function formatCapaianText(pr: any): string {
     return `${jilid}${hal}${baris}`;
   }
   if (pr.jenisCapaian === "Hafalan Al-Quran") {
+    const qList = parseQuranList(pr);
+    if (qList.length > 1) {
+      return `${qList.length} surat: ` + qList.map((q) => {
+        const ayat = q.quranAyat === "FULL 1 Surat" ? "FULL" : q.quranAyat;
+        return `${q.quranSurat}${ayat ? ` (${ayat})` : ""}`;
+      }).join(", ");
+    }
+    if (qList.length === 1) {
+      const q = qList[0];
+      const juz = q.quranJuz ? `${q.quranJuz} • ` : "";
+      const ayat = q.quranAyat ? ` (${q.quranAyat})` : "";
+      return `${juz}${q.quranSurat}${ayat}`;
+    }
     const juz = pr.quranJuz ? `${pr.quranJuz} • ` : "";
     const surat = pr.quranSurat || "Al-Qur'an";
     const ayat = pr.quranAyat ? ` (${pr.quranAyat})` : "";
@@ -423,9 +437,33 @@ function SimAppContent() {
                         <p className="text-slate-600">{data.kbm?.jamBelajar} — {data.kbm?.catatanHariIni}</p>
                       </div>
                       {capaianOrtu.length > 0 ? (
-                        <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-                          <p className="font-bold text-[#0F4C5C]">Catatan Terakhir ({capaianOrtu[0].tanggal})</p>
-                          <p className="text-slate-800 font-semibold">{formatCapaianText(capaianOrtu[0])}</p>
+                        <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="font-bold text-[#0F4C5C]">Catatan Terakhir ({capaianOrtu[0].tanggal})</p>
+                            {capaianOrtu[0].nilai && (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-[#D4AF37]/60 text-[#0F5132] font-extrabold text-[10px]">
+                                Nilai: {capaianOrtu[0].nilai}
+                              </span>
+                            )}
+                          </div>
+                          {capaianOrtu[0].jenisCapaian === "Hafalan Al-Quran" && parseQuranList(capaianOrtu[0]).length > 1 ? (
+                            <div className="space-y-1.5">
+                              {parseQuranList(capaianOrtu[0]).map((q, qi) => (
+                                <div key={qi} className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-slate-800 truncate">
+                                    {qi + 1}. {q.quranJuz} • {q.quranSurat}{q.quranAyat ? ` (${q.quranAyat})` : ""}
+                                  </span>
+                                  {q.nilai && (
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[#0F5132] font-bold text-[10px] shrink-0">
+                                      {q.nilai}
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-slate-800 font-semibold">{formatCapaianText(capaianOrtu[0])}</p>
+                          )}
                           {capaianOrtu[0].catatanGuru && (
                             <p className="text-slate-600 italic">&ldquo;{capaianOrtu[0].catatanGuru}&rdquo;</p>
                           )}
@@ -472,25 +510,57 @@ function SimAppContent() {
                     <div className="space-y-2.5">
                       {capaianOrtu
                         .filter((c: any) => c.statusHadir === "Masuk")
-                        .map((c: any) => (
-                          <div key={c.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                            <div className="space-y-0.5">
-                              <div className="flex items-center gap-2">
-                                <span className="text-[11px] font-bold text-slate-500">{c.tanggal}</span>
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-[#0F5132] border border-emerald-200">
-                                  {c.jenisCapaian || "Capaian"}
-                                </span>
+                        .map((c: any) => {
+                          const qItems = c.jenisCapaian === "Hafalan Al-Quran" ? parseQuranList(c) : [];
+                          return (
+                            <div key={c.id} className="p-3.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-[11px] font-bold text-slate-500">{c.tanggal}</span>
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-[#0F5132] border border-emerald-200">
+                                    {c.jenisCapaian || "Capaian"}
+                                  </span>
+                                  {qItems.length > 1 && (
+                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-50 text-[#0F4C5C] border border-sky-200">
+                                      {qItems.length} surat
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                  {c.nilai && (
+                                    <span className="px-2.5 py-0.5 rounded-full bg-amber-50 border border-[#D4AF37]/70 text-[#0F5132] text-[11px] font-extrabold">
+                                      {qItems.length > 1 ? `Rata-rata: ${c.nilai}` : `Nilai: ${c.nilai}`}
+                                    </span>
+                                  )}
+                                  {santriOrtu.kelas === "B" && (
+                                    <span className="px-2.5 py-0.5 rounded-full bg-[#0F5132] text-[#E6C768] text-[11px] font-extrabold">
+                                      {c.poinHarian > 0 ? `+${c.poinHarian}` : (c.poinHarian || 0)} pts
+                                    </span>
+                                  )}
+                                </div>
                               </div>
-                              <p className="text-sm font-extrabold text-slate-900">{formatCapaianText(c)}</p>
+                              {qItems.length > 1 ? (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                  {qItems.map((q, qi) => (
+                                    <div key={qi} className="px-3 py-2 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-2 text-xs">
+                                      <span className="font-bold text-slate-800 truncate">
+                                        {qi + 1}. {q.quranJuz} • {q.quranSurat}{q.quranAyat ? ` (${q.quranAyat})` : ""}
+                                      </span>
+                                      {q.nilai && (
+                                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[#0F5132] font-bold text-[10px] shrink-0">
+                                          {q.nilai}
+                                        </span>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <p className="text-sm font-extrabold text-slate-900">{formatCapaianText(c)}</p>
+                              )}
                               {c.catatanGuru && <p className="text-xs text-slate-600 italic">&ldquo;{c.catatanGuru}&rdquo;</p>}
                             </div>
-                            {santriOrtu.kelas === "B" && (
-                              <span className="px-3 py-1 rounded-full bg-[#0F5132] text-[#E6C768] text-xs font-extrabold self-start sm:self-center shrink-0">
-                                {c.poinHarian > 0 ? `+${c.poinHarian}` : (c.poinHarian || 0)} pts
-                              </span>
-                            )}
-                          </div>
-                        ))}
+                          );
+                        })}
                     </div>
                   )}
                 </div>
@@ -625,11 +695,17 @@ function SimAppContent() {
                   <h3 className="text-base sm:text-lg font-extrabold text-[#0F5132]">Saran, Kritik &amp; Aduan Wali Santri</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <input type="text" placeholder={`Kosongkan untuk: Wali ${santriOrtu.nama}`} value={aduanNama} onChange={(e) => setAduanNama(e.target.value)} className="app-input px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm" />
-                    <select value={aduanKategori} onChange={(e) => setAduanKategori(e.target.value)} className="app-select px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-semibold">
-                      <option value="Saran">Saran</option>
-                      <option value="Kritik">Kritik</option>
-                      <option value="Aduan">Aduan</option>
-                    </select>
+                    <RoundedSelect
+                      value={aduanKategori}
+                      onChange={setAduanKategori}
+                      options={[
+                        { value: "Saran", label: "Saran" },
+                        { value: "Kritik", label: "Kritik" },
+                        { value: "Aduan", label: "Aduan" },
+                      ]}
+                      searchable={false}
+                      ariaLabel="Kategori saran atau aduan"
+                    />
                   </div>
                   <textarea required rows={4} placeholder="Tuliskan saran, kritik, atau masukan membangun..." value={aduanPesan} onChange={(e) => setAduanPesan(e.target.value)} className="app-input w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm" />
                   <button type="submit" className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-[#0F5132] text-white font-bold text-sm shadow">
@@ -784,7 +860,14 @@ function SimAppContent() {
                                 </span>
                               </div>
                               <p className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">{s?.nama || "Santri"}</p>
-                              <p className="text-[11px] text-slate-600 truncate">{formatCapaianText(pr)}</p>
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-[11px] text-slate-600 truncate">{formatCapaianText(pr)}</p>
+                                {pr.nilai && pr.statusHadir === "Masuk" && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 border border-[#D4AF37]/60 text-[#0F5132] shrink-0">
+                                    {pr.nilai}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           );
                         })}
@@ -1010,11 +1093,18 @@ function SimAppContent() {
                   <h2 className="text-lg font-extrabold text-[#0F5132]">Kotak Aduan, Kritik &amp; Saran</h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <input type="text" placeholder="Nama (Kosongkan jika Anonim)" value={aduanNama} onChange={(e) => setAduanNama(e.target.value)} className="app-input px-3.5 py-3 border border-slate-200 rounded-xl text-sm" />
-                    <select value={aduanKategori} onChange={(e) => setAduanKategori(e.target.value)} className="app-select px-3.5 py-3 border border-slate-200 rounded-xl text-sm font-semibold">
-                      <option value="Saran">Saran</option>
-                      <option value="Kritik">Kritik</option>
-                      <option value="Aduan">Aduan</option>
-                    </select>
+                    <RoundedSelect
+                      value={aduanKategori}
+                      onChange={setAduanKategori}
+                      buttonClassName="px-3.5 py-3 text-sm"
+                      options={[
+                        { value: "Saran", label: "Saran" },
+                        { value: "Kritik", label: "Kritik" },
+                        { value: "Aduan", label: "Aduan" },
+                      ]}
+                      searchable={false}
+                      ariaLabel="Kategori aduan atau saran"
+                    />
                   </div>
                   <textarea required rows={4} placeholder="Tuliskan aduan, kritik, atau saran membangun..." value={aduanPesan} onChange={(e) => setAduanPesan(e.target.value)} className="app-input w-full px-3.5 py-3 border border-slate-200 rounded-xl text-sm" />
                   <button type="submit" className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-[#0F5132] text-white font-bold text-sm shadow">
@@ -1148,23 +1238,27 @@ function SimAppContent() {
                               <span className="font-extrabold text-[#0F5132]">
                                 [{a.kategori}] {a.namaPengirim} • <span className="text-slate-400 font-semibold">{a.tanggal}</span>
                               </span>
-                              <select
+                              <RoundedSelect
+                                size="sm"
+                                className="w-full sm:w-44"
                                 value={a.status}
-                                onChange={async (e) => {
+                                onChange={async (val) => {
                                   await fetch("/api/sim", {
                                     method: "POST",
                                     headers: { "Content-Type": "application/json" },
-                                    body: JSON.stringify({ action: "UPDATE_ADUAN", payload: { id: a.id, status: e.target.value, catatanPengurus: a.catatanPengurus } }),
+                                    body: JSON.stringify({ action: "UPDATE_ADUAN", payload: { id: a.id, status: val, catatanPengurus: a.catatanPengurus } }),
                                   });
                                   loadData();
                                   notify("Status aduan diperbarui.", "success");
                                 }}
-                                className="app-select px-3 py-1.5 rounded-xl border border-slate-200 bg-white font-bold w-full sm:w-auto"
-                              >
-                                <option value="Belum Dibaca">Belum Dibaca</option>
-                                <option value="Ditindaklanjuti">Ditindaklanjuti</option>
-                                <option value="Selesai">Selesai</option>
-                              </select>
+                                options={[
+                                  { value: "Belum Dibaca", label: "Belum Dibaca" },
+                                  { value: "Ditindaklanjuti", label: "Ditindaklanjuti" },
+                                  { value: "Selesai", label: "Selesai" },
+                                ]}
+                                searchable={false}
+                                ariaLabel="Status aduan"
+                              />
                             </div>
                             <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">{a.pesan}</p>
                           </div>

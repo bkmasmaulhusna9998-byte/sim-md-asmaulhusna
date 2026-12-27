@@ -1,6 +1,7 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import { useToast } from "@/components/ToastSystem";
+import RoundedSelect from "@/components/RoundedSelect";
 
 const PROVIDERS = [
   { id: "fonnte", label: "Fonnte (Rekomendasi)", url: "https://api.fonnte.com/send" },
@@ -191,22 +192,21 @@ export default function BotWaWorkspace({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
             <label className="text-xs font-bold text-slate-700">Provider Gateway WA</label>
-            <select
+            <RoundedSelect
+              className="w-full mt-1"
               value={cfg.provider}
-              onChange={(e) => {
-                const chosen = PROVIDERS.find((p) => p.id === e.target.value);
+              onChange={(val) => {
+                const chosen = PROVIDERS.find((p) => p.id === val);
                 setCfg({
                   ...cfg,
-                  provider: e.target.value,
+                  provider: val,
                   apiUrl: chosen && chosen.url ? chosen.url : cfg.apiUrl,
                 });
               }}
-              className="app-select w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold"
-            >
-              {PROVIDERS.map((p) => (
-                <option key={p.id} value={p.id}>{p.label}</option>
-              ))}
-            </select>
+              options={PROVIDERS.map((p) => ({ value: p.id, label: p.label }))}
+              searchable={false}
+              ariaLabel="Provider Gateway WA"
+            />
           </div>
           <div>
             <label className="text-xs font-bold text-slate-700">Endpoint URL API</label>

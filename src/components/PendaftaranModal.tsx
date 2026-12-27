@@ -2,6 +2,7 @@
 import React, { useRef, useState } from "react";
 import { useToast } from "@/components/ToastSystem";
 import SuratPersetujuanCetak from "@/components/SuratPersetujuanCetak";
+import RoundedSelect from "@/components/RoundedSelect";
 
 export default function PendaftaranModal({
   sim,
@@ -257,20 +258,17 @@ export default function PendaftaranModal({
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-700">Pilihan Kelas Madrasah *</label>
-                  <select
+                  <RoundedSelect
+                    className="w-full mt-1"
                     value={form.targetKelas}
-                    onChange={(e) => setForm({ ...form, targetKelas: e.target.value })}
-                    className="app-select w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-[#0F5132]"
-                  >
-                    {["A", "B", "C"].map((k) => {
+                    onChange={(val) => setForm({ ...form, targetKelas: val })}
+                    options={["A", "B", "C"].map((k) => {
                       const wali = (staffList || []).find((s: any) => s.waliKelas === k);
-                      return (
-                        <option key={k} value={k}>
-                          Kelas {k}{wali ? ` — ${wali.nama}` : ""}
-                        </option>
-                      );
+                      return { value: k, label: `Kelas ${k}${wali ? ` — ${wali.nama}` : ""}` };
                     })}
-                  </select>
+                    searchable={false}
+                    ariaLabel="Pilihan kelas madrasah"
+                  />
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-700">Terakhir Ngaji (Iqra / Al-Qur&apos;an)</label>
