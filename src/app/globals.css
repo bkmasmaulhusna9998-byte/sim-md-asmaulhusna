@@ -165,8 +165,25 @@ html, body {
   #print-surat-area,
   #print-surat-area *,
   #print-rekap-area,
-  #print-rekap-area * {
+  #print-rekap-area *,
+  #print-jadwal-area,
+  #print-jadwal-area * {
     visibility: visible !important;
+  }
+  #print-jadwal-area {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 10mm !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
   #print-surat-area {
     position: fixed !important;

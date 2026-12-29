@@ -11,7 +11,8 @@ import PosterCarousel from "@/components/PosterCarousel";
 import PendaftaranModal from "@/components/PendaftaranModal";
 import AktivasiOrtuModal from "@/components/AktivasiOrtuModal";
 import { ToastProvider, useToast } from "@/components/ToastSystem";
-import { DAFTAR_MENU_INTERNAL, HARI_MINGGUAN, formatRupiah, parseQuranList } from "@/lib/constants";
+import { DAFTAR_MENU_INTERNAL, HARI_MINGGUAN, formatRupiah, parseQuranList, getDesainJadwalPreset } from "@/lib/constants";
+import JadwalPosterModal from "@/components/JadwalPosterModal";
 import RoundedSelect from "@/components/RoundedSelect";
 import { normalizeDriveImageUrl } from "@/lib/drive";
 
@@ -50,7 +51,14 @@ function SimAppContent() {
   const [data, setData] = useState<any>(null);
   const [mode, setMode] = useState<"UMUM" | "INTERNAL">("UMUM");
   const [tabUmum, setTabUmum] = useState<"dashboard" | "ortu" | "infaq" | "sop" | "aduan">("dashboard");
-  const [tabOrtu, setTabOrtu] = useState<"belajar" | "capaian" | "kehadiran" | "infaq" | "saran">("belajar");
+  const [tabOrtu, setTabOrtu] = useState<"belajar" | "capaian" | "kehadiran" | "infaq" | "saran" | "akun">("belajar");
+  const [showPosterOrtu, setShowPosterOrtu] = useState(false);
+  const [akunCurPass, setAkunCurPass] = useState("");
+  const [akunNewUser, setAkunNewUser] = useState("");
+  const [akunNewPass, setAkunNewPass] = useState("");
+  const [akunConfirmPass, setAkunConfirmPass] = useState("");
+  const [akunShowPw, setAkunShowPw] = useState(false);
+  const [savingAkunOrtu, setSavingAkunOrtu] = useState(false);
   const [menuInternal, setMenuInternal] = useState<string>("1");
 
   const [staffUser, setStaffUser] = useState<any>(null);
@@ -131,17 +139,25 @@ function SimAppContent() {
   const sakitOrtu = capaianOrtu.filter((c: any) => c.statusHadir === "Sakit").length;
   const alpaOrtu = capaianOrtu.filter((c: any) => c.statusHadir === "Tanpa Keterangan").length;
   const dokKelasOrtu = santriOrtu ? (data.dok || []).filter((d: any) => d.kelas === santriOrtu.kelas) : [];
+  const targetSubOrtu = santriOrtu ? (santriOrtu.kelas === "A" ? (santriOrtu.subKelas || "A Kecil") : "UMUM") : "UMUM";
+  const jadwalSlotsOrtu = santriOrtu
+    ? (data.jadwal || []).filter(
+        (j: any) =>
+          String(j.kelas).toUpperCase() === String(santriOrtu.kelas).toUpperCase() &&
+          (santriOrtu.kelas !== "A" || (j.subKelas || "A Kecil") === targetSubOrtu)
+      )
+    : [];
+  const desainJadwalOrtu = santriOrtu
+    ? (data.desainJadwal || []).find((d: any) => String(d.kelas).toUpperCase() === String(santriOrtu.kelas).toUpperCase())
+    : null;
+  const presetJadwalOrtu = santriOrtu ? getDesainJadwalPreset(desainJadwalOrtu?.temaId, santriOrtu.kelas) : null;
   const jadwalOrtu = santriOrtu
     ? HARI_MINGGUAN.map((hari) => {
-        const targetSub = santriOrtu.kelas === "A" ? (santriOrtu.subKelas || "A Kecil") : "UMUM";
-        const found = (data.jadwal || []).find(
-          (j: any) => j.kelas === santriOrtu.kelas && j.subKelas === targetSub && j.hari === hari
-        );
-        return {
-          hari,
-          materi: found?.materi || (santriOrtu.kelas === "C" ? "Hafalan Al-Quran" : "Iqra"),
-        };
-      })
+        const items = jadwalSlotsOrtu
+          .filter((j: any) => j.hari === hari)
+          .sort((a: any, b: any) => String(a.jamMulai || "").localeCompare(String(b.jamMulai || "")) || Number(a.urutan || 1) - Number(b.urutan || 1));
+        return { hari, items };
+      }).filter((g) => g.items.length > 0)
     : [];
 
   const pilihTabUmum = (target: "dashboard" | "ortu" | "infaq" | "sop" | "aduan") => {
@@ -243,9 +259,18 @@ function SimAppContent() {
       const json = await res.json();
       if (json.ok) {
         setLoggedOrtu(json.ortu);
-        setTabOrtu("belajar");
+        setAkunNewUser(json.ortu?.username || "");
+        setAkunCurPass("");
+        setAkunNewPass("");
+        setAkunConfirmPass("");
+        if (json.wajibGantiPassword) {
+          setTabOrtu("akun");
+          notify("Selamat datang! Mohon ganti password default Anda terlebih dahulu di menu Atur Akun.", "warning", "Ganti Password Awal");
+        } else {
+          setTabOrtu("belajar");
+          notify("Selamat datang di Portal Wali Santri!", "success");
+        }
         setOrtuPass("");
-        notify("Selamat datang di Portal Wali Santri!", "success");
       } else {
         notify(json.error || "Login gagal. Periksa kelas, username, dan password.", "error");
       }
@@ -253,6 +278,46 @@ function SimAppContent() {
       notify("Koneksi gagal saat login.", "error");
     }
     setLoggingInOrtu(false);
+  };
+
+  const handleUpdateAkunOrtu = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loggedOrtu || !santriOrtu) return;
+    if (akunNewPass && akunNewPass !== akunConfirmPass) {
+      notify("Konfirmasi password baru tidak sama.", "warning");
+      return;
+    }
+    setSavingAkunOrtu(true);
+    try {
+      const res = await fetch("/api/sim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "UPDATE_AKUN_ORTU_MANDIRI",
+          payload: {
+            santriId: santriOrtu.id,
+            currentPassword: akunCurPass,
+            newUsername: akunNewUser.trim().toLowerCase() !== String(loggedOrtu.username || "").toLowerCase() ? akunNewUser.trim() : "",
+            newPassword: akunNewPass,
+          },
+        }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        setLoggedOrtu(json.ortu);
+        setAkunNewUser(json.ortu?.username || "");
+        setAkunCurPass("");
+        setAkunNewPass("");
+        setAkunConfirmPass("");
+        loadData();
+        notify(json.message || "Akun berhasil diperbarui!", "success", "Akun Tersimpan");
+      } else {
+        notify(json.error || "Gagal memperbarui akun.", "error");
+      }
+    } catch {
+      notify("Koneksi gagal saat memperbarui akun.", "error");
+    }
+    setSavingAkunOrtu(false);
   };
 
   const handleKirimAduan = async (e: React.FormEvent, defaultNama?: string) => {
@@ -388,14 +453,30 @@ function SimAppContent() {
                 </button>
               </div>
 
-              {/* 5 Sub-Menu Eksklusif Wali Santri */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+              {Number(loggedOrtu.wajibGantiPassword ?? 1) === 1 && tabOrtu !== "akun" && (
+                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+                  <span>
+                    <b>Perhatian Keamanan:</b> Password akun Anda masih <b>default</b>. Segera buat password pribadi &amp; username singkat agar lebih aman dan mudah diingat.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => { setAkunNewUser(loggedOrtu.username || ""); setTabOrtu("akun"); }}
+                    className="px-3.5 py-1.5 rounded-xl bg-[#0F5132] text-white font-bold shrink-0"
+                  >
+                    Atur Akun Sekarang →
+                  </button>
+                </div>
+              )}
+
+              {/* 6 Sub-Menu Eksklusif Wali Santri */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
                 {[
                   { id: "belajar", label: "Proses Belajar" },
                   { id: "capaian", label: "Capaian" },
                   { id: "kehadiran", label: "Kehadiran" },
                   { id: "infaq", label: "Infaq" },
                   { id: "saran", label: "Saran & Kritik" },
+                  { id: "akun", label: Number(loggedOrtu.wajibGantiPassword ?? 1) === 1 ? "⚠ Atur Akun" : "⚙ Atur Akun" },
                 ].map((m) => (
                   <button
                     key={m.id}
@@ -417,17 +498,47 @@ function SimAppContent() {
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 shadow-sm space-y-3`}>
-                      <h3 className="text-sm sm:text-base font-extrabold text-[#0F4C5C]">Jadwal Belajar Ananda (Kelas {santriOrtu.kelas})</h3>
-                      <div className="space-y-2">
-                        {jadwalOrtu.map((j) => (
-                          <div key={j.hari} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                            <span className="font-bold text-slate-700">{j.hari}</span>
-                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#0F5132] font-bold border border-emerald-200">
-                              {j.materi}
-                            </span>
-                          </div>
-                        ))}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm sm:text-base font-extrabold text-[#0F4C5C]">Jadwal Belajar Ananda (Kelas {santriOrtu.kelas})</h3>
+                        <button
+                          type="button"
+                          onClick={() => setShowPosterOrtu(true)}
+                          className="px-3 py-1.5 rounded-xl bg-[#D4AF37] text-slate-950 text-[11px] font-extrabold shadow-sm hover:brightness-95"
+                        >
+                          ⬇ Download Poster
+                        </button>
                       </div>
+                      {jadwalOrtu.length === 0 ? (
+                        <p className="text-xs text-slate-500 py-4 text-center">Jadwal pelajaran belum ditambahkan oleh wali kelas.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {jadwalOrtu.map((g) => (
+                            <div
+                              key={g.hari}
+                              style={presetJadwalOrtu ? { borderColor: presetJadwalOrtu.cardBorder } : undefined}
+                              className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span
+                                  style={presetJadwalOrtu ? { background: presetJadwalOrtu.dayBadgeBg, color: presetJadwalOrtu.dayBadgeText } : undefined}
+                                  className="px-2.5 py-0.5 rounded-full font-extrabold text-[10px] uppercase bg-[#0F5132] text-white"
+                                >
+                                  {g.hari}
+                                </span>
+                                <span className="text-[10px] font-bold text-slate-400">{g.items.length} mapel</span>
+                              </div>
+                              {g.items.map((it: any, idx: number) => (
+                                <div key={it.id || idx} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-100">
+                                  <span className="font-bold text-slate-800 truncate">{it.materi}</span>
+                                  <span className="text-[10px] font-bold text-[#0F4C5C] whitespace-nowrap">
+                                    {it.jamMulai || "15:30"}–{it.jamSelesai || "16:30"}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 shadow-sm space-y-3`}>
@@ -713,6 +824,115 @@ function SimAppContent() {
                   </button>
                 </form>
               )}
+
+              {tabOrtu === "akun" && (
+                <form
+                  onSubmit={handleUpdateAkunOrtu}
+                  className={`bg-white p-5 sm:p-6 ${radius} border border-slate-200 shadow-sm max-w-xl mx-auto space-y-4`}
+                >
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#8C6D1A]">Keamanan Akun Orang Tua</p>
+                    <h3 className="text-base sm:text-lg font-extrabold text-[#0F5132]">Atur Username &amp; Password Sendiri</h3>
+                    <p className="text-xs text-slate-600">
+                      Jika nama ananda panjang, Anda bebas membuat <b>username singkat sendiri</b>. Perubahan ini <b>tidak mengubah NIS atau nama asli santri</b> di data madrasah.
+                    </p>
+                  </div>
+
+                  {Number(loggedOrtu.wajibGantiPassword ?? 1) === 1 && (
+                    <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-950 font-semibold">
+                      Akun Anda saat ini masih memakai <b>password default</b>. Mohon buat password pribadi baru (minimal 8 karakter).
+                    </div>
+                  )}
+
+                  <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs flex flex-wrap items-center justify-between gap-2">
+                    <span>Username aktif saat ini: <b className="font-mono text-[#0F4C5C]">{loggedOrtu.username}</b></span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                      Number(loggedOrtu.wajibGantiPassword ?? 1) === 1 ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"
+                    }`}>
+                      {Number(loggedOrtu.wajibGantiPassword ?? 1) === 1 ? "Password Default" : "Password Pribadi ✓"}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-slate-700">Ganti Username Login (Opsional, 4–24 karakter tanpa spasi)</label>
+                    <input
+                      type="text"
+                      minLength={4}
+                      maxLength={24}
+                      autoCapitalize="none"
+                      placeholder="Contoh: bundagibran atau aden_sgc"
+                      value={akunNewUser}
+                      onChange={(e) => setAkunNewUser(e.target.value.toLowerCase().replace(/\s+/g, ""))}
+                      className="app-input w-full mt-1 px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-slate-700">Password Saat Ini *</label>
+                    <div className="relative flex items-center mt-1">
+                      <input
+                        required
+                        type={akunShowPw ? "text" : "password"}
+                        placeholder="Masukkan password yang dipakai untuk login tadi"
+                        value={akunCurPass}
+                        onChange={(e) => setAkunCurPass(e.target.value)}
+                        className="app-input w-full px-3.5 py-2.5 pr-11 border border-slate-200 rounded-xl text-sm"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setAkunShowPw((v) => !v)}
+                        className="absolute right-2.5 text-sm text-slate-500 px-1.5 py-1"
+                        title="Lihat/sembunyikan password"
+                      >
+                        {akunShowPw ? "🙈" : "👁"}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-bold text-slate-700">
+                        Password Baru {Number(loggedOrtu.wajibGantiPassword ?? 1) === 1 ? "*" : "(Opsional)"}
+                      </label>
+                      <input
+                        type={akunShowPw ? "text" : "password"}
+                        required={Number(loggedOrtu.wajibGantiPassword ?? 1) === 1}
+                        minLength={8}
+                        placeholder="Minimal 8 karakter"
+                        value={akunNewPass}
+                        onChange={(e) => setAkunNewPass(e.target.value)}
+                        className="app-input w-full mt-1 px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700">
+                        Ulangi Password Baru {Number(loggedOrtu.wajibGantiPassword ?? 1) === 1 ? "*" : "(Opsional)"}
+                      </label>
+                      <input
+                        type={akunShowPw ? "text" : "password"}
+                        required={Number(loggedOrtu.wajibGantiPassword ?? 1) === 1}
+                        minLength={8}
+                        placeholder="Ketik ulang password"
+                        value={akunConfirmPass}
+                        onChange={(e) => setAkunConfirmPass(e.target.value)}
+                        className="app-input w-full mt-1 px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-slate-500">
+                    Hindari password mudah ditebak seperti <code>123456</code>, <code>12345678</code>, NIS, atau sama dengan username Anda.
+                  </p>
+
+                  <button
+                    type="submit"
+                    disabled={savingAkunOrtu}
+                    className="w-full py-3 rounded-2xl bg-[#0F5132] text-white font-bold text-sm shadow hover:bg-[#0c4228] disabled:opacity-60"
+                  >
+                    {savingAkunOrtu ? "Menyimpan..." : "Simpan Username & Password Pribadi"}
+                  </button>
+                </form>
+              )}
             </div>
           ) : (
             /* TAMPILAN PORTAL UMUM PUBLIK (SEBELUM LOGIN ORTU) */
@@ -903,7 +1123,10 @@ function SimAppContent() {
                       </button>
                     ))}
                   </div>
-                  <input required type="text" placeholder="Username Orangtua" value={ortuUser} onChange={(e) => setOrtuUser(e.target.value)} className="app-input w-full px-4 py-3 border border-slate-200 rounded-xl text-sm" />
+                  <p className="text-[11px] text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+                    Awal masuk pakai username singkat dari NIS (mis. <b>a001</b>, <b>c001</b>) &amp; password awal <b>123456</b>. Setelah login, Anda bisa langsung <b>atur username &amp; password sendiri</b>.
+                  </p>
+                  <input required type="text" autoCapitalize="none" placeholder="Username Orangtua (mis. a001 atau username kustom)" value={ortuUser} onChange={(e) => setOrtuUser(e.target.value)} className="app-input w-full px-4 py-3 border border-slate-200 rounded-xl text-sm" />
                   <input required type="password" placeholder="Password Orangtua" value={ortuPass} onChange={(e) => setOrtuPass(e.target.value)} className="app-input w-full px-4 py-3 border border-slate-200 rounded-xl text-sm" />
                   <button
                     type="submit"
@@ -1284,6 +1507,21 @@ function SimAppContent() {
           staffList={data.staff || []}
           onClose={() => setShowDaftarModal(false)}
           onSuccess={() => loadData()}
+        />
+      )}
+
+      {showPosterOrtu && santriOrtu && (
+        <JadwalPosterModal
+          onClose={() => setShowPosterOrtu(false)}
+          madrasahName={sim.namaMadrasah || "MADRASAH ASMAUL HUSNA"}
+          logoUrl={sim.logoUrl || ""}
+          kelas={santriOrtu.kelas}
+          subKelasLabel={santriOrtu.kelas === "A" ? (santriOrtu.subKelas || "A Kecil") : undefined}
+          judulPoster={desainJadwalOrtu?.judulPoster || `Jadwal Pelajaran Kelas ${santriOrtu.kelas}`}
+          subJudulPoster={desainJadwalOrtu?.subJudulPoster || ""}
+          catatanFooter={desainJadwalOrtu?.catatanFooter || ""}
+          temaId={desainJadwalOrtu?.temaId}
+          slots={jadwalSlotsOrtu}
         />
       )}
 

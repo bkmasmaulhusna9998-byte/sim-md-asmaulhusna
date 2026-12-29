@@ -24,6 +24,7 @@ import { useToast } from "@/components/ToastSystem";
 import RoundedSelect from "@/components/RoundedSelect";
 import RekapBulananView from "@/components/RekapBulananView";
 import InfaqDetailModal, { InfaqEditTarget } from "@/components/InfaqDetailModal";
+import JadwalKelasSection from "@/components/JadwalKelasSection";
 
 const PILIHAN_BARIS_IQRA = [
   "FULL 1 Halaman",
@@ -214,6 +215,14 @@ export default function RuangKelasWorkspace({
   const [infaqEditTarget, setInfaqEditTarget] = useState<InfaqEditTarget | null>(null);
   const [rekapInitTab, setRekapInitTab] = useState<"ringkasan" | "presensi" | "capaian" | "infaq">("ringkasan");
   const [rekapInitFilter, setRekapInitFilter] = useState<"SEMUA" | "HARI_INI" | "LUNAS" | "BELUM">("SEMUA");
+
+  const [cariSantriKelas, setCariSantriKelas] = useState("");
+  const [santriFormModal, setSantriFormModal] = useState<any>(null);
+  const [savingSantri, setSavingSantri] = useState(false);
+  const [resetOrtuTarget, setResetOrtuTarget] = useState<any>(null);
+  const [resetUsernameOpt, setResetUsernameOpt] = useState(false);
+  const [resetTempPassInput, setResetTempPassInput] = useState("");
+  const [resetResult, setResetResult] = useState<{ username: string; tempPassword: string } | null>(null);
 
   const waliTarget =
     (data?.staff || []).find((st: any) => st.waliKelas === kelas) ||
@@ -645,13 +654,35 @@ export default function RuangKelasWorkspace({
     const ws = XLSX.utils.json_to_sheet([
       {
         NIS: `${kelas}-001`, Nama_Santri: "Nama Santri", Sub_Kelas: kelas === "A" ? "A Kecil" : "Reguler",
-        Nama_Orangtua: "Nama Wali", No_WA_Ortu: "081234567890", Username_Ortu: "santri01", Password_Ortu: "123456",
+        Nama_Orangtua: "", No_WA_Ortu: "", Username_Ortu: "", Password_Ortu: "",
       },
     ]);
+    ws["!cols"] = [{ wch: 12 }, { wch: 32 }, { wch: 14 }, { wch: 24 }, { wch: 18 }, { wch: 18 }, { wch: 18 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, `Santri_Kelas_${kelas}`);
     XLSX.writeFile(wb, `Template_Santri_Kelas_${kelas}.xlsx`);
-    notify("Template Excel diunduh.", "info");
+    notify("Template Excel diunduh (kolom username & password boleh dikosongkan).", "info");
+  };
+
+  const exportSantriKelasExcel = () => {
+    const exportRows = allSantriKelas.map((s: any) => {
+      const akun = (data?.ortu || []).find((o: any) => o.santriId === s.id);
+      return {
+        NIS: s.nis || "",
+        Nama_Santri: s.nama || "",
+        Sub_Kelas: s.subKelas || "",
+        Nama_Orangtua: s.namaOrtu || "",
+        No_WA_Ortu: s.noWaOrtu || "",
+        Username_Ortu: akun?.username || "",
+        Status_Password: Number(akun?.wajibGantiPassword ?? 1) === 1 ? "Default (Wajib Ganti)" : "Pribadi",
+      };
+    });
+    const ws = XLSX.utils.json_to_sheet(exportRows);
+    ws["!cols"] = [{ wch: 12 }, { wch: 34 }, { wch: 14 }, { wch: 24 }, { wch: 18 }, { wch: 18 }, { wch: 22 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, `Santri_Kelas_${kelas}`);
+    XLSX.writeFile(wb, `Data_Santri_Kelas_${kelas}.xlsx`);
+    notify(`Data ${exportRows.length} santri Kelas ${kelas} diunduh.`, "success");
   };
 
   const handleUploadExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -660,23 +691,32 @@ export default function RuangKelasWorkspace({
     setImporting(true);
     try {
       const buffer = await file.arrayBuffer();
-      const wb = XLSX.read(buffer);
-      const json: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+      const wb = XLSX.read(buffer, { raw: false });
+      const json: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: false });
       const rows = json.map((r) => ({
-        nis: r.NIS || r.nis || "", nama: r.Nama_Santri || r.Nama || r.nama || "",
-        subKelas: r.Sub_Kelas || r.sub_kelas || (kelas === "A" ? "A Kecil" : "Reguler"),
-        namaOrtu: r.Nama_Orangtua || r.Orangtua || r.nama_ortu || "",
-        noWaOrtu: r.No_WA_Ortu || "", usernameOrtu: r.Username_Ortu || "", passwordOrtu: String(r.Password_Ortu || "123456"),
+        nis: String(r.NIS || r.nis || "").trim(),
+        nama: String(r.Nama_Santri || r.Nama || r.nama || "").trim(),
+        subKelas: String(r.Sub_Kelas || r.sub_kelas || (kelas === "A" ? "A Kecil" : "Reguler")).trim(),
+        namaOrtu: String(r.Nama_Orangtua || r.Orangtua || r.nama_ortu || "").trim(),
+        noWaOrtu: String(r.No_WA_Ortu || r.no_wa_ortu || "").trim(),
+        usernameOrtu: String(r.Username_Ortu || r.username_ortu || "").trim(),
+        passwordOrtu: String(r.Password_Ortu || r.password_ortu || "").trim(),
       }));
-      await fetch("/api/sim", {
+      const res = await fetch("/api/sim", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "IMPORT_SANTRI", payload: { kelas, rows } }),
+        body: JSON.stringify({ action: "IMPORT_SANTRI", payload: { actorStaffId: Number(staffUser?.id || 0), kelas, rows } }),
       });
-      onRefresh();
-      notify(`${rows.length} santri berhasil diimpor ke Kelas ${kelas}.`, "success");
+      const result = await res.json();
+      if (result.ok) {
+        onRefresh();
+        notify(result.message || `${result.inserted || 0} santri diimpor ke Kelas ${kelas}.`, "success");
+      } else {
+        notify(result.error || "Gagal mengimpor santri.", "error");
+      }
     } catch {
       notify("Gagal membaca file Excel.", "error");
     }
+    e.target.value = "";
     setImporting(false);
   };
 
@@ -688,24 +728,114 @@ export default function RuangKelasWorkspace({
       const csvUrl = match ? `https://docs.google.com/spreadsheets/d/${match[1]}/export?format=csv` : sheetUrl;
       const res = await fetch(csvUrl);
       const text = await res.text();
-      const wb = XLSX.read(text, { type: "string" });
-      const json: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+      const wb = XLSX.read(text, { type: "string", raw: false });
+      const json: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: false });
       const rows = json.map((r) => ({
-        nis: r.NIS || r.nis || "", nama: r.Nama_Santri || r.Nama || r.nama || "",
-        subKelas: r.Sub_Kelas || (kelas === "A" ? "A Kecil" : "Reguler"),
-        namaOrtu: r.Nama_Orangtua || r.Orangtua || "", usernameOrtu: r.Username_Ortu || "", passwordOrtu: String(r.Password_Ortu || "123456"),
+        nis: String(r.NIS || r.nis || "").trim(),
+        nama: String(r.Nama_Santri || r.Nama || r.nama || "").trim(),
+        subKelas: String(r.Sub_Kelas || (kelas === "A" ? "A Kecil" : "Reguler")).trim(),
+        namaOrtu: String(r.Nama_Orangtua || r.Orangtua || "").trim(),
+        noWaOrtu: String(r.No_WA_Ortu || "").trim(),
+        usernameOrtu: String(r.Username_Ortu || "").trim(),
+        passwordOrtu: String(r.Password_Ortu || "").trim(),
       }));
-      await fetch("/api/sim", {
+      const impRes = await fetch("/api/sim", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "IMPORT_SANTRI", payload: { kelas, rows } }),
+        body: JSON.stringify({ action: "IMPORT_SANTRI", payload: { actorStaffId: Number(staffUser?.id || 0), kelas, rows } }),
       });
-      setSheetUrl("");
-      onRefresh();
-      notify(`${rows.length} santri diimpor dari Google Sheets.`, "success");
+      const result = await impRes.json();
+      if (result.ok) {
+        setSheetUrl("");
+        onRefresh();
+        notify(result.message || "Santri diimpor dari Google Sheets.", "success");
+      } else {
+        notify(result.error || "Gagal mengimpor Google Sheets.", "error");
+      }
     } catch {
       notify("Gagal membaca Google Sheets. Pastikan izin akses link dibuka.", "error");
     }
     setImporting(false);
+  };
+
+  const handleSaveSantriKelas = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!santriFormModal) return;
+    setSavingSantri(true);
+    try {
+      const isEdit = Boolean(santriFormModal.santriId);
+      const res = await fetch("/api/sim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: isEdit ? "UPDATE_SANTRI_ORTU" : "ADD_SANTRI",
+          payload: { ...santriFormModal, kelas, actorStaffId: Number(staffUser?.id || 0) },
+        }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        setSantriFormModal(null);
+        onRefresh();
+        notify(
+          isEdit
+            ? "Data santri berhasil diperbarui."
+            : `Santri ditambahkan! Username default ortu: ${json.username} (Pass: ${json.defaultPassword})`,
+          "success"
+        );
+      } else {
+        notify(json.error || "Gagal menyimpan data santri.", "error");
+      }
+    } catch {
+      notify("Koneksi gagal saat menyimpan santri.", "error");
+    }
+    setSavingSantri(false);
+  };
+
+  const handleHapusSantriKelas = async (s: any) => {
+    const ok = await askConfirm({
+      title: `Hapus Santri ${s.nama}?`,
+      message: "Data santri beserta riwayat dan akun orangtua akan dihapus dari Kelas " + kelas + ".",
+      confirmText: "Hapus",
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await fetch("/api/sim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "DELETE_SANTRI", payload: { santriId: s.id, actorStaffId: Number(staffUser?.id || 0) } }),
+    });
+    const json = await res.json();
+    if (json.ok) {
+      onRefresh();
+      notify(`Santri ${s.nama} dihapus.`, "info");
+    } else {
+      notify(json.error || "Gagal menghapus santri.", "error");
+    }
+  };
+
+  const handleResetOrtuKelas = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetOrtuTarget) return;
+    const res = await fetch("/api/sim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "RESET_AKUN_ORTU",
+        payload: {
+          santriId: resetOrtuTarget.id,
+          actorStaffId: Number(staffUser?.id || 0),
+          resetUsername: resetUsernameOpt,
+          customPassword: resetTempPassInput,
+        },
+      }),
+    });
+    const json = await res.json();
+    if (json.ok) {
+      setResetResult({ username: json.username, tempPassword: json.tempPassword });
+      onRefresh();
+      notify(json.message || "Akun orang tua berhasil direset.", "success");
+    } else {
+      notify(json.error || "Gagal reset akun orang tua.", "error");
+    }
   };
 
   const countHadir = santriKelas.filter((s: any) => (formState[s.id]?.statusHadir || "Masuk") === "Masuk").length;
@@ -1373,71 +1503,40 @@ export default function RuangKelasWorkspace({
         </div>
       )}
 
-      {/* JADWAL MINGGUAN */}
+      {/* JADWAL PELAJARAN MULTI-SLOT, MAPEL MANUAL & DESAIN POSTER UNIK */}
       {subMenu === "jadwal" && (
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <h3 className="font-extrabold text-sm sm:text-base text-[#0F4C5C]">Jadwal Mingguan Kelas {kelas}</h3>
-            {kelas === "A" && (
-              <div className="flex gap-2">
-                {["A Kecil", "A Besar"].map((sub) => (
-                  <button
-                    key={sub}
-                    type="button"
-                    onClick={() => setSubKelasJadwal(sub)}
-                    className={`px-3.5 py-1.5 text-xs font-bold rounded-full border ${
-                      subKelasJadwal === sub ? "bg-[#0F5132] text-white border-[#0F5132]" : "bg-slate-50 text-slate-700 border-slate-200"
-                    }`}
-                  >
-                    {sub}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {HARI_MINGGUAN.map((hari) => {
-              const current = (data?.jadwal || []).find(
-                (j: any) => j.kelas === kelas && j.subKelas === (kelas === "A" ? subKelasJadwal : "UMUM") && j.hari === hari
-              );
-              return (
-                <div key={hari} className="flex items-center justify-between p-3.5 rounded-2xl border border-slate-200 bg-slate-50 gap-2">
-                  <span className="font-extrabold text-xs sm:text-sm text-slate-800">{hari}</span>
-                  <RoundedSelect
-                    size="sm"
-                    className="w-44 sm:w-48"
-                    value={current?.materi || (kelas === "C" ? "Hafalan Al-Quran" : "Iqra")}
-                    onChange={async (val) => {
-                      await fetch("/api/sim", {
-                        method: "POST", headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          action: "SAVE_JADWAL",
-                          payload: { kelas, subKelas: kelas === "A" ? subKelasJadwal : "UMUM", hari, materi: val },
-                        }),
-                      });
-                      onRefresh();
-                      notify(`Jadwal ${hari} diperbarui.`, "success");
-                    }}
-                    options={MATERI_JADWAL.map((m) => ({ value: m, label: m }))}
-                    searchable={false}
-                    ariaLabel={`Jadwal hari ${hari}`}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <JadwalKelasSection mode="wali" kelasAwal={kelas} data={data} staffUser={staffUser} onRefresh={onRefresh} />
       )}
 
-      {/* DATA SANTRI — BOX ROUNDED (bukan tabel Excel) */}
+      {/* DATA SANTRI — KELOLA LENGKAP PER WALI KELAS */}
       {subMenu === "santri" && (
         <div className="space-y-4">
           <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <h3 className="font-extrabold text-sm sm:text-base text-[#0F4C5C]">Impor Data Santri Kelas {kelas}</h3>
-              <button type="button" onClick={downloadTemplateExcel} className="px-4 py-2 text-xs font-bold rounded-xl bg-[#D4AF37] text-slate-950 w-full sm:w-auto">
-                ⬇ Template Excel Kelas {kelas}
-              </button>
+              <div>
+                <h3 className="font-extrabold text-sm sm:text-base text-[#0F4C5C]">Kelola Data Santri Kelas {kelas}</h3>
+                <p className="text-[11px] text-slate-500">Tambah, edit data santri, atur akun orang tua, impor/ekspor Excel (username &amp; password boleh kosong).</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSantriFormModal({
+                      santriId: null, nis: "", nama: "", subKelas: kelas === "A" ? "A Kecil" : "Reguler",
+                      namaOrtu: "", noWaOrtu: "", username: "", password: "", statusInfaqBulanIni: "BELUM",
+                    })
+                  }
+                  className="px-4 py-2 text-xs font-bold rounded-xl bg-[#0F5132] text-white shadow-sm"
+                >
+                  + Tambah Santri
+                </button>
+                <button type="button" onClick={exportSantriKelasExcel} className="px-3.5 py-2 text-xs font-bold rounded-xl bg-emerald-50 text-[#0F5132] border border-emerald-200">
+                  ⬇ Export Excel
+                </button>
+                <button type="button" onClick={downloadTemplateExcel} className="px-3.5 py-2 text-xs font-bold rounded-xl bg-[#D4AF37] text-slate-950">
+                  📄 Template
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
@@ -1452,40 +1551,199 @@ export default function RuangKelasWorkspace({
                 </div>
               </div>
             </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <input
+                type="text"
+                placeholder="Cari nama santri, NIS, username ortu, atau wali..."
+                value={cariSantriKelas}
+                onChange={(e) => setCariSantriKelas(e.target.value)}
+                className="app-input px-3.5 py-2 text-xs rounded-xl border border-slate-200 flex-1"
+              />
+              {kelas === "A" && (
+                <div className="flex flex-wrap gap-1.5">
+                  {["SEMUA", "A Kecil", "A Besar"].map((sub) => (
+                    <button
+                      key={sub}
+                      type="button"
+                      onClick={() => setFilterSubA(sub)}
+                      className={`px-3 py-1.5 rounded-full text-[11px] font-bold border ${
+                        filterSubA === sub ? "bg-[#0F5132] text-white border-[#0F5132]" : "bg-slate-50 text-slate-600 border-slate-200"
+                      }`}
+                    >
+                      {sub}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {santriKelas.map((s: any) => {
-              const akun = (data?.ortu || []).find((o: any) => o.santriId === s.id);
-              const lunas = s.statusInfaqBulanIni === "LUNAS";
-              return (
-                <div key={s.id} className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600">{s.nis}</span>
-                      <h4 className="text-sm font-extrabold text-slate-900 mt-1 truncate">{s.nama}</h4>
-                      <p className="text-[11px] text-slate-500">{s.subKelas} • Wali: {s.namaOrtu}</p>
+            {santriKelas
+              .filter((s: any) => {
+                if (!cariSantriKelas.trim()) return true;
+                const q = cariSantriKelas.toLowerCase();
+                const akun = (data?.ortu || []).find((o: any) => o.santriId === s.id);
+                return (
+                  String(s.nama || "").toLowerCase().includes(q) ||
+                  String(s.nis || "").toLowerCase().includes(q) ||
+                  String(s.namaOrtu || "").toLowerCase().includes(q) ||
+                  String(akun?.username || "").toLowerCase().includes(q)
+                );
+              })
+              .map((s: any) => {
+                const akun = (data?.ortu || []).find((o: any) => o.santriId === s.id);
+                const lunas = s.statusInfaqBulanIni === "LUNAS";
+                const wajibGanti = Number(akun?.wajibGantiPassword ?? 1) === 1;
+                return (
+                  <div key={s.id} className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600">{s.nis}</span>
+                        <h4 className="text-sm font-extrabold text-slate-900 mt-1 truncate">{s.nama}</h4>
+                        <p className="text-[11px] text-slate-500">{s.subKelas} • Wali: {s.namaOrtu}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleInfaqQuick(s)}
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0 transition ${
+                          lunas ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {lunas ? "Infaq Lunas" : "Belum Lunas"}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => toggleInfaqQuick(s)}
-                      className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0 transition ${
-                        lunas ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
-                      }`}
-                    >
-                      {lunas ? "Infaq Lunas" : "Belum Lunas"}
-                    </button>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-100 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[#0F5132] bg-emerald-50 px-2 py-0.5 rounded-lg">
+                          ID: <b>{akun?.username || "-"}</b>
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${wajibGanti ? "bg-amber-50 text-amber-800 border border-amber-200" : "bg-emerald-50 text-emerald-800 border border-emerald-200"}`}>
+                          {wajibGanti ? "Pass Default" : "Pass Pribadi ✓"}
+                        </span>
+                      </div>
+                      <span className="text-slate-500">WA: {s.noWaOrtu || "Belum ada"}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSantriFormModal({
+                            santriId: s.id, nis: s.nis || "", nama: s.nama || "",
+                            subKelas: s.subKelas || (kelas === "A" ? "A Kecil" : "Reguler"),
+                            namaOrtu: s.namaOrtu || "", noWaOrtu: s.noWaOrtu || "",
+                            username: akun?.username || "", password: "", statusInfaqBulanIni: s.statusInfaqBulanIni || "BELUM",
+                          })
+                        }
+                        className="flex-1 py-1.5 px-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-bold text-[#0F4C5C] hover:border-[#0F4C5C]"
+                      >
+                        Edit Data
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setResetOrtuTarget(s); setResetUsernameOpt(false); setResetTempPassInput(""); setResetResult(null); }}
+                        className="py-1.5 px-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                      >
+                        🔑 Reset Akun
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleHapusSantriKelas(s)}
+                        className="py-1.5 px-2.5 rounded-xl bg-rose-50 text-rose-700 text-[11px] font-bold hover:bg-rose-100"
+                      >
+                        Hapus
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px]">
-                    <span className="font-mono text-[#0F5132] bg-emerald-50 px-2 py-0.5 rounded-lg">
-                      ID: {akun?.username || "-"}
-                    </span>
-                    <span className="text-slate-500">WA: {s.noWaOrtu || "Belum daftar"}</span>
+                );
+              })}
+          </div>
+
+          {santriFormModal && (
+            <div className="fixed inset-0 z-[90] bg-slate-950/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 animate-soft-fade">
+              <form
+                onSubmit={handleSaveSantriKelas}
+                className="bg-white w-full max-w-lg rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-3.5 animate-modal-pop"
+              >
+                <h4 className="font-extrabold text-base text-[#0F4C5C]">
+                  {santriFormModal.santriId ? `Edit Santri: ${santriFormModal.nama}` : `Tambah Santri Baru (Kelas ${kelas})`}
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">NIS</label>
+                    <input type="text" placeholder={`Kosong = otomatis ${kelas}-...`} value={santriFormModal.nis} onChange={(e) => setSantriFormModal({ ...santriFormModal, nis: e.target.value })} className="app-input w-full px-3 py-2 text-xs border border-slate-200 rounded-xl" />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">Sub-Kelas</label>
+                    <input type="text" placeholder={kelas === "A" ? "A Kecil / A Besar" : "Reguler"} value={santriFormModal.subKelas} onChange={(e) => setSantriFormModal({ ...santriFormModal, subKelas: e.target.value })} className="app-input w-full px-3 py-2 text-xs border border-slate-200 rounded-xl" />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="text-[11px] font-bold text-slate-600">Nama Lengkap Santri *</label>
+                    <input required type="text" value={santriFormModal.nama} onChange={(e) => setSantriFormModal({ ...santriFormModal, nama: e.target.value })} className="app-input w-full px-3 py-2 text-xs border border-slate-200 rounded-xl" />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">Nama Orangtua / Wali</label>
+                    <input type="text" value={santriFormModal.namaOrtu} onChange={(e) => setSantriFormModal({ ...santriFormModal, namaOrtu: e.target.value })} className="app-input w-full px-3 py-2 text-xs border border-slate-200 rounded-xl" />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">No. WA Ortu (08xx)</label>
+                    <input type="text" value={santriFormModal.noWaOrtu} onChange={(e) => setSantriFormModal({ ...santriFormModal, noWaOrtu: e.target.value })} className="app-input w-full px-3 py-2 text-xs border border-slate-200 rounded-xl" />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">Username Ortu {santriFormModal.santriId ? "(opsional)" : "(kosong = NIS)"}</label>
+                    <input type="text" placeholder="huruf kecil tanpa spasi" value={santriFormModal.username} onChange={(e) => setSantriFormModal({ ...santriFormModal, username: e.target.value.toLowerCase().replace(/\s+/g, "") })} className="app-input w-full px-3 py-2 text-xs border border-slate-200 rounded-xl font-mono" />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">
+                      {santriFormModal.santriId ? "Password Baru (kosong = tidak diubah)" : "Password Awal (kosong = 123456)"}
+                    </label>
+                    <input type="text" placeholder={santriFormModal.santriId ? "Biarkan kosong jika tetap" : "Default 123456"} value={santriFormModal.password} onChange={(e) => setSantriFormModal({ ...santriFormModal, password: e.target.value })} className="app-input w-full px-3 py-2 text-xs border border-slate-200 rounded-xl font-mono" />
                   </div>
                 </div>
-              );
-            })}
-          </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button type="button" onClick={() => setSantriFormModal(null)} className="px-4 py-2 text-xs font-bold rounded-xl bg-slate-100 text-slate-700">Batal</button>
+                  <button type="submit" disabled={savingSantri} className="px-5 py-2 text-xs font-bold rounded-xl bg-[#0F5132] text-white disabled:opacity-60">
+                    {savingSantri ? "Menyimpan..." : "Simpan"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {resetOrtuTarget && (
+            <div className="fixed inset-0 z-[90] bg-slate-950/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 animate-soft-fade">
+              <form onSubmit={handleResetOrtuKelas} className="bg-white w-full max-w-md rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-3.5 animate-modal-pop">
+                <h4 className="font-extrabold text-base text-[#0F4C5C]">Reset Akun Orang Tua</h4>
+                <p className="text-xs text-slate-600">Santri: <b>{resetOrtuTarget.nama}</b> ({resetOrtuTarget.nis})</p>
+                {resetResult ? (
+                  <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs space-y-1 text-[#0F5132]">
+                    <p className="font-extrabold">Akun berhasil direset! Sampaikan ke orang tua:</p>
+                    <p>Username: <b className="font-mono">{resetResult.username}</b></p>
+                    <p>Password Sementara: <b className="font-mono">{resetResult.tempPassword}</b></p>
+                    <p className="text-[11px] text-slate-600 pt-1">Saat login berikutnya, orang tua otomatis diarahkan mengganti password &amp; bisa mengatur username sendiri.</p>
+                  </div>
+                ) : (
+                  <>
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                      <input type="checkbox" checked={resetUsernameOpt} onChange={(e) => setResetUsernameOpt(e.target.checked)} />
+                      <span>Kembalikan username ke default NIS singkat</span>
+                    </label>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600">Password Sementara (kosong = 123456)</label>
+                      <input type="text" placeholder="Default 123456" value={resetTempPassInput} onChange={(e) => setResetTempPassInput(e.target.value)} className="app-input w-full px-3 py-2 text-xs border border-slate-200 rounded-xl font-mono" />
+                    </div>
+                  </>
+                )}
+                <div className="flex justify-end gap-2 pt-1">
+                  <button type="button" onClick={() => setResetOrtuTarget(null)} className="px-4 py-2 text-xs font-bold rounded-xl bg-slate-100 text-slate-700">Tutup</button>
+                  {!resetResult && (
+                    <button type="submit" className="px-5 py-2 text-xs font-bold rounded-xl bg-[#D4AF37] text-slate-950">Reset Sekarang</button>
+                  )}
+                </div>
+              </form>
+            </div>
+          )}
         </div>
       )}
 

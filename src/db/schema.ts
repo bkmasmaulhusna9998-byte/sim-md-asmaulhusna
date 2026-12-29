@@ -64,6 +64,9 @@ export const akunOrangtua = sqliteTable("akun_orangtua", {
   kelas: text("kelas").notNull(),
   username: text("username").notNull().unique(),
   password: text("password").notNull(),
+  wajibGantiPassword: integer("wajib_ganti_password").default(1),
+  isDefaultUsername: integer("is_default_username").default(1),
+  updatedAt: text("updated_at").default(""),
 });
 
 export const jadwalKelas = sqliteTable("jadwal_kelas", {
@@ -73,6 +76,10 @@ export const jadwalKelas = sqliteTable("jadwal_kelas", {
   hari: text("hari").notNull(),
   materi: text("materi").notNull(),
   keteranganCustom: text("keterangan_custom").default(""),
+  jamMulai: text("jam_mulai").default("15:30"),
+  jamSelesai: text("jam_selesai").default("16:30"),
+  pengajar: text("pengajar").default(""),
+  urutan: integer("urutan").default(1),
 });
 
 export const presensiCapaian = sqliteTable("presensi_capaian", {
@@ -225,5 +232,23 @@ export const logInfaqSantri = sqliteTable("log_infaq_santri", {
   metode: text("metode").default("Tunai"), // Tunai | Transfer | QRIS
   catatan: text("catatan").default(""),
   updatedBy: text("updated_by").default(""),
+  updatedAt: text("updated_at").default(""),
+});
+export const masterMapel = sqliteTable("master_mapel", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  nama: text("nama").notNull(),
+  singkatan: text("singkatan").default(""),
+  kelasTarget: text("kelas_target").default("SEMUA"),
+  aktif: integer("aktif").default(1),
+  urutan: integer("urutan").default(1),
+});
+
+export const desainJadwalKelas = sqliteTable("desain_jadwal_kelas", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  kelas: text("kelas").notNull().unique(),
+  temaId: text("tema_id").default("ceria-sage"),
+  judulPoster: text("judul_poster").default(""),
+  subJudulPoster: text("sub_judul_poster").default(""),
+  catatanFooter: text("catatan_footer").default(""),
   updatedAt: text("updated_at").default(""),
 });

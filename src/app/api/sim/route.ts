@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { db, client } from "@/db";
 import {
@@ -18,9 +19,78 @@ import {
   dokumenSop,
   pendaftaranSantri,
   logInfaqSantri,
+  masterMapel,
+  desainJadwalKelas,
 } from "@/db/schema";
 import { eq, desc, and, asc } from "drizzle-orm";
-import { formatWaNumber, computeAverageNilai, getTodayWib, getCurrentMonthWib, getTimestampWib } from "@/lib/constants";
+import {
+  formatWaNumber,
+  computeAverageNilai,
+  getTodayWib,
+  getCurrentMonthWib,
+  getTimestampWib,
+  DEFAULT_MAPEL_LIST,
+  generateShortUsername,
+  getDefaultTemaKelas,
+  isWeakOrDefaultPassword,
+  validateUsernameFormat,
+} from "@/lib/constants";
+
+function hashOrtuPassword(plain: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = crypto.scryptSync(plain, salt, 64).toString("hex");
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyOrtuPassword(plain: string, stored: string): boolean {
+  if (!plain || !stored) return false;
+  if (stored.startsWith("scrypt$")) {
+    const parts = stored.split("$");
+    if (parts.length !== 3) return false;
+    const [, salt, hexHash] = parts;
+    try {
+      const derived = crypto.scryptSync(plain, salt, 64);
+      const expected = Buffer.from(hexHash, "hex");
+      if (derived.length !== expected.length) return false;
+      return crypto.timingSafeEqual(derived, expected);
+    } catch {
+      return false;
+    }
+  }
+  return stored === plain;
+}
+
+async function generateUniqueOrtuUsername(nis?: string, fallbackId?: number): Promise<string> {
+  const base = generateShortUsername(nis, fallbackId);
+  const allOrtu = await db.select({ username: akunOrangtua.username }).from(akunOrangtua);
+  const allStaff = await db.select({ username: akunStaff.username }).from(akunStaff);
+  const taken = new Set([
+    ...allOrtu.map((o) => (o.username || "").toLowerCase()),
+    ...allStaff.map((s) => (s.username || "").toLowerCase()),
+  ]);
+  if (!taken.has(base)) return base;
+  let seq = 2;
+  while (taken.has(`${base}${seq}`) && seq < 999) seq++;
+  return `${base}${seq}`;
+}
+
+async function verifyWaliKelasAccess(payload: any, targetKelas: string): Promise<{ ok: boolean; error?: string }> {
+  const actorStaffId = Number(payload?.actorStaffId || 0);
+  if (actorStaffId <= 0) return { ok: true };
+  const rows = await db.select().from(akunStaff).where(eq(akunStaff.id, actorStaffId)).limit(1);
+  if (rows.length === 0) return { ok: false, error: "Akun staf tidak ditemukan." };
+  const st = rows[0];
+  const role = String(st.role || "").toUpperCase();
+  const isGlobal = ["DEVELOPER", "ADMIN", "KEPALA", "KEPALA MADRASAH", "BENDAHARA", "PENGURUS", "SUPER_ADMIN"].includes(role);
+  if (isGlobal || !st.waliKelas) return { ok: true };
+  if (String(st.waliKelas).toUpperCase() !== String(targetKelas || "").toUpperCase()) {
+    return {
+      ok: false,
+      error: `Akses ditolak: Anda hanya dapat mengelola data untuk Kelas ${st.waliKelas}.`,
+    };
+  }
+  return { ok: true };
+}
 
 export const dynamic = "force-dynamic";
 
@@ -283,6 +353,34 @@ async function initTablesIfNeeded() {
   await safeAlter("ALTER TABLE data_santri ADD COLUMN metode_infaq TEXT DEFAULT ''");
   await safeAlter("ALTER TABLE data_santri ADD COLUMN catatan_infaq TEXT DEFAULT ''");
 
+  await safeAlter("ALTER TABLE akun_orangtua ADD COLUMN wajib_ganti_password INTEGER DEFAULT 1");
+  await safeAlter("ALTER TABLE akun_orangtua ADD COLUMN is_default_username INTEGER DEFAULT 1");
+  await safeAlter("ALTER TABLE akun_orangtua ADD COLUMN updated_at TEXT DEFAULT ''");
+
+  await safeAlter("ALTER TABLE jadwal_kelas ADD COLUMN jam_mulai TEXT DEFAULT '15:30'");
+  await safeAlter("ALTER TABLE jadwal_kelas ADD COLUMN jam_selesai TEXT DEFAULT '16:30'");
+  await safeAlter("ALTER TABLE jadwal_kelas ADD COLUMN pengajar TEXT DEFAULT ''");
+  await safeAlter("ALTER TABLE jadwal_kelas ADD COLUMN urutan INTEGER DEFAULT 1");
+
+  await client.execute(`CREATE TABLE IF NOT EXISTS master_mapel (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nama TEXT NOT NULL,
+    singkatan TEXT DEFAULT '',
+    kelas_target TEXT DEFAULT 'SEMUA',
+    aktif INTEGER DEFAULT 1,
+    urutan INTEGER DEFAULT 1
+  )`);
+
+  await client.execute(`CREATE TABLE IF NOT EXISTS desain_jadwal_kelas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kelas TEXT NOT NULL UNIQUE,
+    tema_id TEXT DEFAULT 'ceria-sage',
+    judul_poster TEXT DEFAULT '',
+    sub_judul_poster TEXT DEFAULT '',
+    catatan_footer TEXT DEFAULT '',
+    updated_at TEXT DEFAULT ''
+  )`);
+
   tablesInitialized = true;
 }
 
@@ -375,6 +473,50 @@ async function ensureSeedData() {
         urutan: 3,
         statusPublish: "PUBLISHED",
         updatedAt: today,
+      },
+    ]);
+  }
+
+  const existingMapel = await db.select().from(masterMapel).limit(1);
+  if (existingMapel.length === 0) {
+    await db.insert(masterMapel).values(
+      DEFAULT_MAPEL_LIST.map((m) => ({
+        nama: m.nama,
+        singkatan: m.singkatan,
+        kelasTarget: m.kelasTarget,
+        aktif: 1,
+        urutan: m.urutan,
+      }))
+    );
+  }
+
+  const existingDesain = await db.select().from(desainJadwalKelas).limit(1);
+  if (existingDesain.length === 0) {
+    const nowStr = getTimestampWib();
+    await db.insert(desainJadwalKelas).values([
+      {
+        kelas: "A",
+        temaId: "ceria-sage",
+        judulPoster: "Jadwal Pelajaran Kelas A",
+        subJudulPoster: "Program Dasar Iqra, Doa Harian & Adab Anak Muslim",
+        catatanFooter: "Bawa buku Iqra, pensil & botol minum setiap pertemuan.",
+        updatedAt: nowStr,
+      },
+      {
+        kelas: "B",
+        temaId: "modern-teal",
+        judulPoster: "Jadwal Pelajaran Kelas B",
+        subJudulPoster: "Program Tahsin, Hafalan Doa, Praktik Ibadah & Poin",
+        catatanFooter: "Hadir 10 menit sebelum Ashar berjamaah.",
+        updatedAt: nowStr,
+      },
+      {
+        kelas: "C",
+        temaId: "zamrud-elegan",
+        judulPoster: "Jadwal Pelajaran Kelas C",
+        subJudulPoster: "Program Al-Qur'an, Tajwid, Fiqih & Tahfidz Juz 30",
+        catatanFooter: "Wajib membawa Al-Qur'an, Juz Amma & buku catatan.",
+        updatedAt: nowStr,
       },
     ]);
   }
@@ -489,12 +631,13 @@ export async function GET() {
     const [
       sim, staff, santri, ortu, jadwal, presensi, poinB, dok,
       waConfig, pengumuman, aduan, sarpras, kbm, phbi, sop, pendaftaran, infaqLog,
+      mapelList, desainJadwal,
     ] = await Promise.all([
       db.select().from(pengaturanSim).limit(1),
       db.select().from(akunStaff),
       db.select().from(dataSantri),
       db.select().from(akunOrangtua),
-      db.select().from(jadwalKelas),
+      db.select().from(jadwalKelas).orderBy(asc(jadwalKelas.jamMulai), asc(jadwalKelas.urutan), asc(jadwalKelas.id)),
       db.select().from(presensiCapaian).orderBy(desc(presensiCapaian.id)).limit(2500),
       db.select().from(logPoinKelasB).orderBy(desc(logPoinKelasB.id)).limit(300),
       db.select().from(dokumentasiKelas).orderBy(desc(dokumentasiKelas.id)).limit(50),
@@ -507,6 +650,8 @@ export async function GET() {
       db.select().from(dokumenSop).orderBy(asc(dokumenSop.urutan), asc(dokumenSop.id)),
       db.select().from(pendaftaranSantri).orderBy(desc(pendaftaranSantri.id)).limit(200),
       db.select().from(logInfaqSantri).orderBy(desc(logInfaqSantri.id)).limit(2000),
+      db.select().from(masterMapel).orderBy(desc(masterMapel.aktif), asc(masterMapel.urutan), asc(masterMapel.nama)),
+      db.select().from(desainJadwalKelas),
     ]);
 
     return NextResponse.json({
@@ -514,7 +659,11 @@ export async function GET() {
       sim: sim[0],
       staff: staff.map(({ password, ...rest }) => rest),
       santri,
-      ortu,
+      ortu: ortu.map(({ password, ...rest }) => ({
+        ...rest,
+        wajibGantiPassword: rest.wajibGantiPassword === null || rest.wajibGantiPassword === undefined ? 1 : rest.wajibGantiPassword,
+        isDefaultUsername: rest.isDefaultUsername === null || rest.isDefaultUsername === undefined ? 1 : rest.isDefaultUsername,
+      })),
       jadwal,
       presensi,
       poinB,
@@ -528,6 +677,8 @@ export async function GET() {
       sop,
       pendaftaran,
       infaqLog,
+      masterMapel: mapelList,
+      desainJadwal,
     });
   } catch (err: any) {
     return NextResponse.json({ ok: false, error: err.message }, { status: 500 });
@@ -567,14 +718,27 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "LOGIN_ORTU") {
-      const uname = (payload.username || "").trim();
-      const pass = payload.password || "";
-      const allOrtu = await db.select().from(akunOrangtua);
-      const found = allOrtu.find((o) => o.username.trim() === uname && o.password === pass && o.kelas === payload.kelas);
-      if (!found) {
-        return NextResponse.json({ ok: false, error: "Username, password, atau pilihan kelas belum sesuai." }, { status: 401 });
+      const uname = (payload.username || "").trim().toLowerCase();
+      const pass = String(payload.password || "");
+      if (!uname || !pass) {
+        return NextResponse.json({ ok: false, error: "Username dan password wajib diisi." }, { status: 400 });
       }
-      return NextResponse.json({ ok: true, ortu: found });
+      const allOrtu = await db.select().from(akunOrangtua);
+      const found = allOrtu.find((o) => o.username.trim().toLowerCase() === uname);
+      if (!found || !verifyOrtuPassword(pass, found.password)) {
+        return NextResponse.json({ ok: false, error: "Username atau password wali santri belum sesuai." }, { status: 401 });
+      }
+      const isPlainDefault = found.password === "123456";
+      const wajibGanti = isPlainDefault || Number(found.wajibGantiPassword ?? 1) === 1;
+      const { password: _hidden, ...safeOrtu } = found;
+      return NextResponse.json({
+        ok: true,
+        ortu: {
+          ...safeOrtu,
+          wajibGantiPassword: wajibGanti ? 1 : 0,
+        },
+        wajibGantiPassword: wajibGanti,
+      });
     }
 
     if (action === "AKTIVASI_ORTU_WA") {
@@ -619,19 +783,35 @@ export async function POST(req: NextRequest) {
       await db.update(dataSantri).set({ noWaOrtu: noWa }).where(eq(dataSantri.id, matched.id));
 
       let ortuRows = await db.select().from(akunOrangtua).where(eq(akunOrangtua.santriId, matched.id)).limit(1);
+      let isDefaultPassword = false;
+      let plainPassToShow = "";
       if (ortuRows.length === 0) {
-        const baseUser = (matched.nama.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12) || "santri") + matched.id;
+        const shortUser = await generateUniqueOrtuUsername(matched.nis, matched.id);
+        isDefaultPassword = true;
+        plainPassToShow = "123456";
         ortuRows = await db.insert(akunOrangtua).values({
           santriId: matched.id,
           kelas: matched.kelas,
-          username: baseUser,
-          password: "123456",
+          username: shortUser,
+          password: hashOrtuPassword(plainPassToShow),
+          wajibGantiPassword: 1,
+          isDefaultUsername: 1,
+          updatedAt: getTimestampWib(),
         }).returning();
+      } else {
+        const existingAkun = ortuRows[0];
+        if (existingAkun.password === "123456" || Number(existingAkun.wajibGantiPassword ?? 1) === 1) {
+          isDefaultPassword = verifyOrtuPassword("123456", existingAkun.password);
+          if (isDefaultPassword) plainPassToShow = "123456";
+        }
       }
 
       const akun = ortuRows[0];
       const cfg = (await db.select().from(pengaturanBotWa).limit(1))[0];
-      const pesanWa = `*AKTIVASI AKUN MADRASAH ASMAUL HUSNA*\n\nAssalamu'alaikum Wr. Wb.\nAkun Portal Wali Santri untuk ananda *${matched.nama}* (Kelas ${matched.kelas}) telah aktif.\n\nUsername: *${akun.username}*\nPassword: *${akun.password}*\n\nSilakan masuk melalui Portal Wali Santri untuk memantau proses belajar, capaian, kehadiran, dan infaq ananda. _Harap segera ganti atau jaga kerahasiaan akun Anda._`;
+      const infoPassWa = isDefaultPassword
+        ? `Password Awal: *${plainPassToShow}* (wajib diganti sendiri setelah login di tab *Atur Akun*)`
+        : "Password: *(menggunakan password pribadi Anda — hubungi wali kelas jika lupa)*";
+      const pesanWa = `*AKTIVASI AKUN MADRASAH ASMAUL HUSNA*\n\nAssalamu'alaikum Wr. Wb.\nAkun Portal Wali Santri untuk ananda *${matched.nama}* (Kelas ${matched.kelas}) telah aktif.\n\nUsername: *${akun.username}*\n${infoPassWa}\n\nSilakan masuk melalui Portal Wali Santri. _Anda juga bisa mengganti username agar lebih mudah diingat._`;
       const waSent = await sendWhatsAppMessage(cfg, noWa, pesanWa);
 
       if (waSent) {
@@ -651,7 +831,8 @@ export async function POST(req: NextRequest) {
         santriNama: matched.nama,
         kelas: matched.kelas,
         username: akun.username,
-        password: akun.password,
+        password: isDefaultPassword ? plainPassToShow : "",
+        isDefaultPassword,
         noWaOrtu: noWa,
         waSent,
       });
@@ -841,13 +1022,16 @@ export async function POST(req: NextRequest) {
       }).returning();
 
       const santriBaru = resSantri[0];
-      const baseUser = (reg.namaAnak.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12) || "santri") + santriBaru.id;
+      const baseUser = await generateUniqueOrtuUsername(nis, santriBaru.id);
       const defaultPass = "123456";
       await db.insert(akunOrangtua).values({
         santriId: santriBaru.id,
         kelas: reg.targetKelas,
         username: baseUser,
-        password: defaultPass,
+        password: hashOrtuPassword(defaultPass),
+        wajibGantiPassword: 1,
+        isDefaultUsername: 1,
+        updatedAt: getTimestampWib(),
       });
 
       await db.update(pendaftaranSantri).set({ statusTerima: "DITERIMA", catatan: payload.catatan || "" }).where(eq(pendaftaranSantri.id, reg.id));
@@ -1034,48 +1218,319 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "IMPORT_SANTRI") {
-      const rows = payload.rows || [];
-      const kelas = payload.kelas;
+      const rows = Array.isArray(payload.rows) ? payload.rows : [];
+      const kelas = String(payload.kelas || "").trim().toUpperCase();
+      if (!kelas) return NextResponse.json({ ok: false, error: "Kelas tujuan wajib dipilih." }, { status: 400 });
+      const access = await verifyWaliKelasAccess(payload, kelas);
+      if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
+
+      const existingSantri = await db.select().from(dataSantri).where(eq(dataSantri.kelas, kelas));
+      const defaultPassHash = hashOrtuPassword("123456");
       let inserted = 0;
+      let updated = 0;
+      let skipped = 0;
+
       for (const r of rows) {
-        if (!r.nama) continue;
-        const nis = r.nis || `${kelas}-${Date.now().toString().slice(-4)}-${inserted + 1}`;
-        const res = await db.insert(dataSantri).values({
-          nis, nama: r.nama.trim(), kelas,
-          subKelas: r.subKelas || (kelas === "A" ? "A Kecil" : "Reguler"),
-          namaOrtu: (r.namaOrtu || `Wali ${r.nama}`).trim(),
-          noWaOrtu: formatWaNumber(r.noWaOrtu || ""),
-        }).returning();
-        const santriBaru = res[0];
-        const baseUser = (r.usernameOrtu || r.nama.toLowerCase().replace(/[^a-z0-9]/g, "")) + santriBaru.id;
-        await db.insert(akunOrangtua).values({
-          santriId: santriBaru.id, kelas, username: baseUser, password: r.passwordOrtu || "123456",
-        });
-        inserted++;
+        const nama = String(r.nama || "").trim();
+        if (!nama) { skipped++; continue; }
+        const nis = String(r.nis || "").trim().toUpperCase() || `${kelas}-${String(inserted + existingSantri.length + 1).padStart(3, "0")}`;
+        const subKelas = String(r.subKelas || (kelas === "A" ? "A Kecil" : "Reguler")).trim();
+        const namaOrtu = String(r.namaOrtu || "").trim() || `Wali ${nama}`;
+        const noWa = formatWaNumber(String(r.noWaOrtu || ""));
+        const dup = existingSantri.find((s) => s.nis.trim().toUpperCase() === nis);
+
+        if (dup) {
+          await db.update(dataSantri).set({
+            nama,
+            subKelas: subKelas || dup.subKelas,
+            namaOrtu: r.namaOrtu ? String(r.namaOrtu).trim() : dup.namaOrtu,
+            noWaOrtu: noWa || dup.noWaOrtu,
+          }).where(eq(dataSantri.id, dup.id));
+          updated++;
+        } else {
+          const res = await db.insert(dataSantri).values({
+            nis, nama, kelas, subKelas, namaOrtu, noWaOrtu: noWa, statusInfaqBulanIni: "BELUM",
+          }).returning();
+          const santriBaru = res[0];
+          const rawUser = String(r.usernameOrtu || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
+          const uname = rawUser && rawUser.length >= 4
+            ? await generateUniqueOrtuUsername(rawUser, santriBaru.id)
+            : await generateUniqueOrtuUsername(nis, santriBaru.id);
+          const rawPass = String(r.passwordOrtu || "").trim();
+          const passHash = rawPass ? hashOrtuPassword(rawPass) : defaultPassHash;
+          await db.insert(akunOrangtua).values({
+            santriId: santriBaru.id,
+            kelas,
+            username: uname,
+            password: passHash,
+            wajibGantiPassword: 1,
+            isDefaultUsername: rawUser ? 0 : 1,
+            updatedAt: getTimestampWib(),
+          });
+          inserted++;
+        }
       }
-      return NextResponse.json({ ok: true, inserted });
+      return NextResponse.json({
+        ok: true,
+        inserted,
+        updated,
+        skipped,
+        message: `Impor selesai: ${inserted} santri baru, ${updated} diperbarui, ${skipped} dilewati.`,
+      });
+    }
+
+    if (action === "ADD_SANTRI") {
+      const kelas = String(payload.kelas || "").trim().toUpperCase();
+      const nama = String(payload.nama || "").trim();
+      if (!kelas || !nama) {
+        return NextResponse.json({ ok: false, error: "Kelas dan nama lengkap santri wajib diisi." }, { status: 400 });
+      }
+      const access = await verifyWaliKelasAccess(payload, kelas);
+      if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
+
+      const existingClass = await db.select().from(dataSantri).where(eq(dataSantri.kelas, kelas));
+      const nis = String(payload.nis || "").trim().toUpperCase() || `${kelas}-${String(existingClass.length + 1).padStart(3, "0")}`;
+      if (existingClass.some((s) => s.nis.trim().toUpperCase() === nis)) {
+        return NextResponse.json({ ok: false, error: `NIS ${nis} sudah terdaftar di Kelas ${kelas}.` }, { status: 409 });
+      }
+
+      const rawUser = String(payload.username || "").trim().toLowerCase();
+      if (rawUser) {
+        const uErr = validateUsernameFormat(rawUser);
+        if (uErr) return NextResponse.json({ ok: false, error: uErr }, { status: 400 });
+        const allOrtu = await db.select({ username: akunOrangtua.username }).from(akunOrangtua);
+        if (allOrtu.some((o) => o.username.trim().toLowerCase() === rawUser)) {
+          return NextResponse.json({ ok: false, error: `Username "${rawUser}" sudah dipakai akun lain.` }, { status: 409 });
+        }
+      }
+
+      const res = await db.insert(dataSantri).values({
+        nis, nama, kelas,
+        subKelas: String(payload.subKelas || (kelas === "A" ? "A Kecil" : "Reguler")).trim(),
+        namaOrtu: String(payload.namaOrtu || `Wali ${nama}`).trim(),
+        noWaOrtu: formatWaNumber(String(payload.noWaOrtu || "")),
+        statusInfaqBulanIni: "BELUM",
+      }).returning();
+      const santriBaru = res[0];
+      const uname = rawUser || (await generateUniqueOrtuUsername(nis, santriBaru.id));
+      const plainPass = String(payload.password || "").trim() || "123456";
+
+      await db.insert(akunOrangtua).values({
+        santriId: santriBaru.id,
+        kelas,
+        username: uname,
+        password: hashOrtuPassword(plainPass),
+        wajibGantiPassword: 1,
+        isDefaultUsername: rawUser ? 0 : 1,
+        updatedAt: getTimestampWib(),
+      });
+
+      return NextResponse.json({ ok: true, santri: santriBaru, username: uname, defaultPassword: plainPass });
     }
 
     if (action === "UPDATE_SANTRI_ORTU") {
+      const santriId = Number(payload.santriId);
+      const curRows = await db.select().from(dataSantri).where(eq(dataSantri.id, santriId)).limit(1);
+      if (curRows.length === 0) {
+        return NextResponse.json({ ok: false, error: "Data santri tidak ditemukan." }, { status: 404 });
+      }
+      const curSantri = curRows[0];
+      const access = await verifyWaliKelasAccess(payload, curSantri.kelas);
+      if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
+
+      const newUname = String(payload.username || "").trim().toLowerCase();
+      const newPass = String(payload.password || "").trim();
+      const akunRows = await db.select().from(akunOrangtua).where(eq(akunOrangtua.santriId, santriId)).limit(1);
+
+      if (newUname) {
+        const uErr = validateUsernameFormat(newUname);
+        if (uErr) return NextResponse.json({ ok: false, error: uErr }, { status: 400 });
+        const allOrtu = await db.select().from(akunOrangtua);
+        if (allOrtu.some((o) => o.santriId !== santriId && o.username.trim().toLowerCase() === newUname)) {
+          return NextResponse.json({ ok: false, error: `Username "${newUname}" sudah dipakai santri lain.` }, { status: 409 });
+        }
+      }
+
       await db.update(dataSantri).set({
-        nama: payload.nama,
-        subKelas: payload.subKelas,
-        namaOrtu: payload.namaOrtu,
-        noWaOrtu: formatWaNumber(payload.noWaOrtu || ""),
-        statusInfaqBulanIni: payload.statusInfaqBulanIni,
-      }).where(eq(dataSantri.id, payload.santriId));
-      if (payload.username) {
-        await db.update(akunOrangtua).set({
-          username: payload.username.trim(),
-          password: payload.password || "123456",
-        }).where(eq(akunOrangtua.santriId, payload.santriId));
+        nis: payload.nis ? String(payload.nis).trim().toUpperCase() : curSantri.nis,
+        nama: String(payload.nama || curSantri.nama).trim(),
+        subKelas: String(payload.subKelas ?? curSantri.subKelas).trim(),
+        namaOrtu: String(payload.namaOrtu ?? curSantri.namaOrtu).trim(),
+        noWaOrtu: formatWaNumber(String(payload.noWaOrtu ?? curSantri.noWaOrtu ?? "")),
+        statusInfaqBulanIni: payload.statusInfaqBulanIni || curSantri.statusInfaqBulanIni,
+      }).where(eq(dataSantri.id, santriId));
+
+      if (newUname || newPass) {
+        if (akunRows.length > 0) {
+          const upd: any = { updatedAt: getTimestampWib() };
+          if (newUname && newUname !== akunRows[0].username.toLowerCase()) {
+            upd.username = newUname;
+            upd.isDefaultUsername = 0;
+          }
+          if (newPass) {
+            upd.password = hashOrtuPassword(newPass);
+            upd.wajibGantiPassword = 1;
+          }
+          await db.update(akunOrangtua).set(upd).where(eq(akunOrangtua.santriId, santriId));
+        } else {
+          const fallbackUser = newUname || (await generateUniqueOrtuUsername(curSantri.nis, santriId));
+          await db.insert(akunOrangtua).values({
+            santriId,
+            kelas: curSantri.kelas,
+            username: fallbackUser,
+            password: hashOrtuPassword(newPass || "123456"),
+            wajibGantiPassword: 1,
+            isDefaultUsername: newUname ? 0 : 1,
+            updatedAt: getTimestampWib(),
+          });
+        }
       }
       return NextResponse.json({ ok: true });
     }
 
+    if (action === "RESET_AKUN_ORTU") {
+      const santriId = Number(payload.santriId);
+      const curRows = await db.select().from(dataSantri).where(eq(dataSantri.id, santriId)).limit(1);
+      if (curRows.length === 0) return NextResponse.json({ ok: false, error: "Santri tidak ditemukan." }, { status: 404 });
+      const s = curRows[0];
+      const access = await verifyWaliKelasAccess(payload, s.kelas);
+      if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
+
+      const tempPass = String(payload.customPassword || "").trim() || "123456";
+      const resetUser = Boolean(payload.resetUsername);
+      const akunRows = await db.select().from(akunOrangtua).where(eq(akunOrangtua.santriId, santriId)).limit(1);
+      const nextUname = resetUser || akunRows.length === 0
+        ? await generateUniqueOrtuUsername(s.nis, s.id)
+        : akunRows[0].username;
+
+      if (akunRows.length === 0) {
+        await db.insert(akunOrangtua).values({
+          santriId, kelas: s.kelas, username: nextUname,
+          password: hashOrtuPassword(tempPass), wajibGantiPassword: 1, isDefaultUsername: 1, updatedAt: getTimestampWib(),
+        });
+      } else {
+        await db.update(akunOrangtua).set({
+          username: nextUname,
+          password: hashOrtuPassword(tempPass),
+          wajibGantiPassword: 1,
+          isDefaultUsername: resetUser ? 1 : akunRows[0].isDefaultUsername,
+          updatedAt: getTimestampWib(),
+        }).where(eq(akunOrangtua.santriId, santriId));
+      }
+
+      return NextResponse.json({
+        ok: true,
+        username: nextUname,
+        tempPassword: tempPass,
+        message: `Akun orang tua ${s.nama} direset. Wajib ganti password saat login berikutnya.`,
+      });
+    }
+
+    if (action === "UPDATE_AKUN_ORTU_MANDIRI") {
+      const santriId = Number(payload.santriId);
+      const currentPassword = String(payload.currentPassword || "");
+      const newUsernameRaw = String(payload.newUsername || "").trim().toLowerCase();
+      const newPassword = String(payload.newPassword || "");
+
+      if (!santriId || !currentPassword) {
+        return NextResponse.json({ ok: false, error: "Masukkan password saat ini untuk verifikasi." }, { status: 400 });
+      }
+      if (!newUsernameRaw && !newPassword) {
+        return NextResponse.json({ ok: false, error: "Isi username baru atau password baru yang ingin diubah." }, { status: 400 });
+      }
+
+      const [akunRows, santriRows] = await Promise.all([
+        db.select().from(akunOrangtua).where(eq(akunOrangtua.santriId, santriId)).limit(1),
+        db.select().from(dataSantri).where(eq(dataSantri.id, santriId)).limit(1),
+      ]);
+      if (akunRows.length === 0 || santriRows.length === 0) {
+        return NextResponse.json({ ok: false, error: "Akun orang tua tidak ditemukan." }, { status: 404 });
+      }
+      const akun = akunRows[0];
+      const santri = santriRows[0];
+
+      if (!verifyOrtuPassword(currentPassword, akun.password)) {
+        return NextResponse.json({ ok: false, error: "Password saat ini tidak cocok." }, { status: 401 });
+      }
+
+      const masihDefault = akun.password === "123456" || Number(akun.wajibGantiPassword ?? 1) === 1;
+      if (masihDefault && !newPassword) {
+        return NextResponse.json({ ok: false, error: "Karena masih memakai password default, mohon buat password baru sekaligus." }, { status: 400 });
+      }
+
+      const upd: any = { updatedAt: getTimestampWib() };
+      let finalUsername = akun.username;
+      const changed: string[] = [];
+
+      if (newUsernameRaw && newUsernameRaw !== akun.username.trim().toLowerCase()) {
+        const uErr = validateUsernameFormat(newUsernameRaw);
+        if (uErr) return NextResponse.json({ ok: false, error: uErr }, { status: 400 });
+
+        const [allOrtu, allStaff] = await Promise.all([
+          db.select({ id: akunOrangtua.id, username: akunOrangtua.username }).from(akunOrangtua),
+          db.select({ username: akunStaff.username }).from(akunStaff),
+        ]);
+        const dup = allOrtu.some((o) => o.id !== akun.id && o.username.trim().toLowerCase() === newUsernameRaw)
+          || allStaff.some((st) => st.username.trim().toLowerCase() === newUsernameRaw);
+        if (dup) {
+          return NextResponse.json({ ok: false, error: `Username "${newUsernameRaw}" sudah dipakai akun lain. Pilih username lain.` }, { status: 409 });
+        }
+        upd.username = newUsernameRaw;
+        upd.isDefaultUsername = 0;
+        finalUsername = newUsernameRaw;
+        changed.push("username");
+      }
+
+      if (newPassword) {
+        if (newPassword.length < 8) {
+          return NextResponse.json({ ok: false, error: "Password baru minimal 8 karakter." }, { status: 400 });
+        }
+        if (newPassword === currentPassword) {
+          return NextResponse.json({ ok: false, error: "Password baru tidak boleh sama dengan password saat ini." }, { status: 400 });
+        }
+        if (isWeakOrDefaultPassword(newPassword, [finalUsername, santri.nis, santri.nis.replace(/[^a-zA-Z0-9]/g, "")])) {
+          return NextResponse.json({
+            ok: false,
+            error: "Password terlalu lemah / sama dengan NIS / username / default. Gunakan kombinasi huruf & angka minimal 8 karakter.",
+          }, { status: 400 });
+        }
+        upd.password = hashOrtuPassword(newPassword);
+        upd.wajibGantiPassword = 0;
+        changed.push("password");
+      }
+
+      if (changed.length === 0) {
+        return NextResponse.json({ ok: false, error: "Tidak ada perubahan dari data saat ini." }, { status: 400 });
+      }
+
+      await db.update(akunOrangtua).set(upd).where(eq(akunOrangtua.id, akun.id));
+      const [fresh] = await db.select().from(akunOrangtua).where(eq(akunOrangtua.id, akun.id)).limit(1);
+      const { password: _hidden, ...safeOrtu } = fresh;
+
+      return NextResponse.json({
+        ok: true,
+        ortu: safeOrtu,
+        message:
+          changed.includes("username") && changed.includes("password")
+            ? `Berhasil! Username menjadi "${finalUsername}" & password pribadi aktif.`
+            : changed.includes("username")
+            ? `Username berhasil diubah menjadi "${finalUsername}".`
+            : "Password pribadi berhasil diperbarui!",
+      });
+    }
+
     if (action === "DELETE_SANTRI") {
-      await db.delete(akunOrangtua).where(eq(akunOrangtua.santriId, payload.santriId));
-      await db.delete(dataSantri).where(eq(dataSantri.id, payload.santriId));
+      const santriId = Number(payload.santriId);
+      const curRows = await db.select().from(dataSantri).where(eq(dataSantri.id, santriId)).limit(1);
+      if (curRows.length > 0) {
+        const access = await verifyWaliKelasAccess(payload, curRows[0].kelas);
+        if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
+      }
+      await db.delete(akunOrangtua).where(eq(akunOrangtua.santriId, santriId));
+      await db.delete(presensiCapaian).where(eq(presensiCapaian.santriId, santriId));
+      await db.delete(logPoinKelasB).where(eq(logPoinKelasB.santriId, santriId));
+      await db.delete(logInfaqSantri).where(eq(logInfaqSantri.santriId, santriId));
+      await db.delete(dataSantri).where(eq(dataSantri.id, santriId));
       return NextResponse.json({ ok: true });
     }
 
@@ -1124,14 +1579,118 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
+    if (action === "SAVE_MAPEL") {
+      const nama = String(payload.nama || "").trim();
+      if (!nama) return NextResponse.json({ ok: false, error: "Nama mata pelajaran wajib diisi." }, { status: 400 });
+      const dataObj = {
+        nama,
+        singkatan: String(payload.singkatan || "").trim().toUpperCase().slice(0, 12),
+        kelasTarget: String(payload.kelasTarget || "SEMUA").trim().toUpperCase(),
+        aktif: payload.aktif === 0 || payload.aktif === false ? 0 : 1,
+        urutan: Number(payload.urutan || 1),
+      };
+      if (payload.id) {
+        await db.update(masterMapel).set(dataObj).where(eq(masterMapel.id, Number(payload.id)));
+      } else {
+        await db.insert(masterMapel).values(dataObj);
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "DELETE_MAPEL") {
+      await db.delete(masterMapel).where(eq(masterMapel.id, Number(payload.id)));
+      return NextResponse.json({ ok: true });
+    }
+
     if (action === "SAVE_JADWAL") {
+      const access = await verifyWaliKelasAccess(payload, String(payload.kelas || ""));
+      if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
       const existing = await db.select().from(jadwalKelas).where(
         and(eq(jadwalKelas.kelas, payload.kelas), eq(jadwalKelas.subKelas, payload.subKelas || "UMUM"), eq(jadwalKelas.hari, payload.hari))
       ).limit(1);
       if (existing.length > 0) {
-        await db.update(jadwalKelas).set({ materi: payload.materi, keteranganCustom: payload.keteranganCustom || "" }).where(eq(jadwalKelas.id, existing[0].id));
+        await db.update(jadwalKelas).set({
+          materi: payload.materi,
+          keteranganCustom: payload.keteranganCustom || "",
+          jamMulai: payload.jamMulai || existing[0].jamMulai || "15:30",
+          jamSelesai: payload.jamSelesai || existing[0].jamSelesai || "16:30",
+          pengajar: payload.pengajar ?? existing[0].pengajar ?? "",
+        }).where(eq(jadwalKelas.id, existing[0].id));
       } else {
-        await db.insert(jadwalKelas).values({ kelas: payload.kelas, subKelas: payload.subKelas || "UMUM", hari: payload.hari, materi: payload.materi, keteranganCustom: payload.keteranganCustom || "" });
+        await db.insert(jadwalKelas).values({
+          kelas: payload.kelas,
+          subKelas: payload.subKelas || "UMUM",
+          hari: payload.hari,
+          materi: payload.materi,
+          keteranganCustom: payload.keteranganCustom || "",
+          jamMulai: payload.jamMulai || "15:30",
+          jamSelesai: payload.jamSelesai || "16:30",
+          pengajar: payload.pengajar || "",
+          urutan: Number(payload.urutan || 1),
+        });
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "SAVE_JADWAL_SLOT") {
+      const kelas = String(payload.kelas || "").trim().toUpperCase();
+      const materi = String(payload.materi || "").trim();
+      const hari = String(payload.hari || "").trim();
+      if (!kelas || !materi || !hari) {
+        return NextResponse.json({ ok: false, error: "Kelas, hari, dan nama mata pelajaran wajib diisi." }, { status: 400 });
+      }
+      const access = await verifyWaliKelasAccess(payload, kelas);
+      if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
+
+      const slotObj = {
+        kelas,
+        subKelas: String(payload.subKelas || (kelas === "A" ? "A Kecil" : "UMUM")).trim(),
+        hari,
+        materi,
+        keteranganCustom: String(payload.keteranganCustom || "").trim(),
+        jamMulai: String(payload.jamMulai || "15:30").trim(),
+        jamSelesai: String(payload.jamSelesai || "16:30").trim(),
+        pengajar: String(payload.pengajar || "").trim(),
+        urutan: Number(payload.urutan || 1),
+      };
+      if (payload.id) {
+        await db.update(jadwalKelas).set(slotObj).where(eq(jadwalKelas.id, Number(payload.id)));
+      } else {
+        await db.insert(jadwalKelas).values(slotObj);
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "DELETE_JADWAL_SLOT") {
+      const id = Number(payload.id);
+      const cur = await db.select().from(jadwalKelas).where(eq(jadwalKelas.id, id)).limit(1);
+      if (cur.length > 0) {
+        const access = await verifyWaliKelasAccess(payload, cur[0].kelas);
+        if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
+      }
+      await db.delete(jadwalKelas).where(eq(jadwalKelas.id, id));
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "SAVE_DESAIN_JADWAL") {
+      const kelas = String(payload.kelas || "").trim().toUpperCase();
+      if (!kelas) return NextResponse.json({ ok: false, error: "Kelas wajib dipilih." }, { status: 400 });
+      const access = await verifyWaliKelasAccess(payload, kelas);
+      if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
+
+      const existing = await db.select().from(desainJadwalKelas).where(eq(desainJadwalKelas.kelas, kelas)).limit(1);
+      const rowData = {
+        kelas,
+        temaId: String(payload.temaId || getDefaultTemaKelas(kelas)),
+        judulPoster: String(payload.judulPoster || `Jadwal Pelajaran Kelas ${kelas}`).trim(),
+        subJudulPoster: String(payload.subJudulPoster || "").trim(),
+        catatanFooter: String(payload.catatanFooter || "").trim(),
+        updatedAt: getTimestampWib(),
+      };
+      if (existing.length > 0) {
+        await db.update(desainJadwalKelas).set(rowData).where(eq(desainJadwalKelas.id, existing[0].id));
+      } else {
+        await db.insert(desainJadwalKelas).values(rowData);
       }
       return NextResponse.json({ ok: true });
     }

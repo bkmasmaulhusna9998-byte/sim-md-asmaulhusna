@@ -5,10 +5,15 @@ import { DAFTAR_FONT, PILIHAN_BENTUK, TEMA_LATAR_KELAS, DAFTAR_MENU_INTERNAL } f
 import { useToast } from "@/components/ToastSystem";
 import LogoMadrasah from "@/components/LogoMadrasah";
 import RoundedSelect from "@/components/RoundedSelect";
+import JadwalKelasSection from "@/components/JadwalKelasSection";
 
 export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onRefresh: () => void }) {
   const { notify, askConfirm } = useToast();
-  const [subMenu, setSubMenu] = useState<"desain" | "santri" | "staff">("desain");
+  const [subMenu, setSubMenu] = useState<"desain" | "santri" | "staff" | "jadwal">("desain");
+  const [resetOrtuTarget, setResetOrtuTarget] = useState<any>(null);
+  const [resetUsernameOpt, setResetUsernameOpt] = useState(false);
+  const [resetTempPass, setResetTempPass] = useState("");
+  const [resetResult, setResetResult] = useState<{ username: string; tempPassword: string } | null>(null);
   const sim = data?.sim || {};
 
   const [desain, setDesain] = useState<any>({
@@ -76,13 +81,14 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
       {
         NIS: `${targetUploadKelas}-001`, Nama_Santri: "Nama Santri",
         Sub_Kelas: targetUploadKelas === "A" ? "A Kecil" : "Reguler",
-        Nama_Orangtua: "Nama Wali Santri", No_WA_Ortu: "08123456789", Username_Ortu: "santri01", Password_Ortu: "123456",
+        Nama_Orangtua: "", No_WA_Ortu: "", Username_Ortu: "", Password_Ortu: "",
       },
     ]);
+    ws["!cols"] = [{ wch: 12 }, { wch: 32 }, { wch: 14 }, { wch: 24 }, { wch: 18 }, { wch: 18 }, { wch: 18 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, `Template_Kelas_${targetUploadKelas}`);
     XLSX.writeFile(wb, `Template_Santri_Kelas_${targetUploadKelas}.xlsx`);
-    notify(`Template Excel Kelas ${targetUploadKelas} diunduh.`, "info");
+    notify(`Template Excel Kelas ${targetUploadKelas} diunduh (username & password boleh kosong).`, "info");
   };
 
   const handleExcelFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -90,23 +96,32 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
     if (!file) return;
     try {
       const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf);
-      const json: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+      const wb = XLSX.read(buf, { raw: false });
+      const json: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: false });
       const rows = json.map((r) => ({
-        nis: r.NIS || "", nama: r.Nama_Santri || r.Nama || "",
-        subKelas: r.Sub_Kelas || (targetUploadKelas === "A" ? "A Kecil" : "Reguler"),
-        namaOrtu: r.Nama_Orangtua || r.Orangtua || "", noWaOrtu: String(r.No_WA_Ortu || ""),
-        usernameOrtu: r.Username_Ortu || "", passwordOrtu: String(r.Password_Ortu || "123456"),
+        nis: String(r.NIS || r.nis || "").trim(),
+        nama: String(r.Nama_Santri || r.Nama || r.nama || "").trim(),
+        subKelas: String(r.Sub_Kelas || r.sub_kelas || (targetUploadKelas === "A" ? "A Kecil" : "Reguler")).trim(),
+        namaOrtu: String(r.Nama_Orangtua || r.Orangtua || "").trim(),
+        noWaOrtu: String(r.No_WA_Ortu || r.no_wa_ortu || "").trim(),
+        usernameOrtu: String(r.Username_Ortu || r.username_ortu || "").trim(),
+        passwordOrtu: String(r.Password_Ortu || r.password_ortu || "").trim(),
       }));
-      await fetch("/api/sim", {
+      const res = await fetch("/api/sim", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "IMPORT_SANTRI", payload: { kelas: targetUploadKelas, rows } }),
       });
-      onRefresh();
-      notify(`${rows.length} santri berhasil diupload ke Kelas ${targetUploadKelas}.`, "success");
+      const result = await res.json();
+      if (result.ok) {
+        onRefresh();
+        notify(result.message || `${result.inserted || 0} santri diupload ke Kelas ${targetUploadKelas}.`, "success");
+      } else {
+        notify(result.error || "Gagal mengimpor Excel.", "error");
+      }
     } catch {
       notify("Gagal membaca file Excel.", "error");
     }
+    e.target.value = "";
   };
 
   const handleSheetUrl = async () => {
@@ -116,22 +131,52 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
       const url = match ? `https://docs.google.com/spreadsheets/d/${match[1]}/export?format=csv` : sheetLink;
       const res = await fetch(url);
       const csv = await res.text();
-      const wb = XLSX.read(csv, { type: "string" });
-      const json: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+      const wb = XLSX.read(csv, { type: "string", raw: false });
+      const json: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: false });
       const rows = json.map((r) => ({
-        nis: r.NIS || "", nama: r.Nama_Santri || r.Nama || "",
-        subKelas: r.Sub_Kelas || (targetUploadKelas === "A" ? "A Kecil" : "Reguler"),
-        namaOrtu: r.Nama_Orangtua || r.Orangtua || "", usernameOrtu: r.Username_Ortu || "", passwordOrtu: String(r.Password_Ortu || "123456"),
+        nis: String(r.NIS || r.nis || "").trim(),
+        nama: String(r.Nama_Santri || r.Nama || r.nama || "").trim(),
+        subKelas: String(r.Sub_Kelas || (targetUploadKelas === "A" ? "A Kecil" : "Reguler")).trim(),
+        namaOrtu: String(r.Nama_Orangtua || r.Orangtua || "").trim(),
+        noWaOrtu: String(r.No_WA_Ortu || "").trim(),
+        usernameOrtu: String(r.Username_Ortu || "").trim(),
+        passwordOrtu: String(r.Password_Ortu || "").trim(),
       }));
-      await fetch("/api/sim", {
+      const impRes = await fetch("/api/sim", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "IMPORT_SANTRI", payload: { kelas: targetUploadKelas, rows } }),
       });
-      setSheetLink("");
-      onRefresh();
-      notify(`${rows.length} santri diimpor dari Google Sheets.`, "success");
+      const result = await impRes.json();
+      if (impRes.ok && result.ok) {
+        setSheetLink("");
+        onRefresh();
+        notify(result.message || "Santri diimpor dari Google Sheets.", "success");
+      } else {
+        notify(result.error || "Gagal mengimpor Google Sheet.", "error");
+      }
     } catch {
       notify("Gagal mengimpor Google Sheet. Pastikan izin berbagi dibuka.", "error");
+    }
+  };
+
+  const handleResetAkunAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetOrtuTarget) return;
+    const res = await fetch("/api/sim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "RESET_AKUN_ORTU",
+        payload: { santriId: resetOrtuTarget.id, resetUsername: resetUsernameOpt, customPassword: resetTempPass },
+      }),
+    });
+    const json = await res.json();
+    if (json.ok) {
+      setResetResult({ username: json.username, tempPassword: json.tempPassword });
+      onRefresh();
+      notify(json.message || "Akun ortu direset.", "success");
+    } else {
+      notify(json.error || "Gagal reset akun.", "error");
     }
   };
 
@@ -172,11 +217,12 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         {[
           { id: "desain", label: "1. Identitas, Logo & Tema" },
           { id: "santri", label: "2. Upload & Kelola Santri" },
           { id: "staff", label: "3. Akun Guru & Hak Akses" },
+          { id: "jadwal", label: "4. Mapel & Jadwal Semua Kelas" },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -419,29 +465,35 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
                         <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 font-mono text-[#0F5132]">
                           User: <b>{ortu?.username || "-"}</b>
                         </span>
-                        <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 font-mono text-slate-600">
-                          Pass: <b>{ortu?.password || "-"}</b>
+                        <span className={`px-2 py-0.5 rounded-lg border font-bold text-[10px] ${
+                          Number(ortu?.wajibGantiPassword ?? 1) === 1
+                            ? "bg-amber-50 border-amber-200 text-amber-800"
+                            : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                        }`}>
+                          {Number(ortu?.wajibGantiPassword ?? 1) === 1 ? "Pass: Default (Wajib Ganti)" : "Pass: Pribadi ✓"}
                         </span>
                         <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-600">
                           WA: {s.noWaOrtu || "—"}
                         </span>
                       </div>
-                      <div className="flex gap-2 pt-1">
+                      <div className="flex flex-wrap gap-1.5 pt-1">
                         <button
                           type="button"
                           onClick={() => setEditSantriModal({
-                            santriId: s.id,
-                            nama: s.nama,
-                            subKelas: s.subKelas,
-                            namaOrtu: s.namaOrtu,
-                            noWaOrtu: s.noWaOrtu || "",
-                            statusInfaqBulanIni: s.statusInfaqBulanIni,
-                            username: ortu?.username || "",
-                            password: ortu?.password || "123456",
+                            santriId: s.id, nama: s.nama, subKelas: s.subKelas, namaOrtu: s.namaOrtu,
+                            noWaOrtu: s.noWaOrtu || "", statusInfaqBulanIni: s.statusInfaqBulanIni,
+                            username: ortu?.username || "", password: "",
                           })}
                           className="flex-1 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-[#0F4C5C] hover:border-[#0F4C5C]"
                         >
                           Edit Data &amp; Akun
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setResetOrtuTarget(s); setResetUsernameOpt(false); setResetTempPass(""); setResetResult(null); }}
+                          className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold hover:bg-amber-100"
+                        >
+                          🔑 Reset
                         </button>
                         <button
                           type="button"
@@ -463,10 +515,15 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  await fetch("/api/sim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "UPDATE_SANTRI_ORTU", payload: editSantriModal }) });
-                  setEditSantriModal(null);
-                  onRefresh();
-                  notify("Data santri & akun wali diperbarui.", "success");
+                  const res = await fetch("/api/sim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "UPDATE_SANTRI_ORTU", payload: editSantriModal }) });
+                  const json = await res.json();
+                  if (json.ok) {
+                    setEditSantriModal(null);
+                    onRefresh();
+                    notify("Data santri & akun wali diperbarui.", "success");
+                  } else {
+                    notify(json.error || "Gagal menyimpan perubahan.", "error");
+                  }
                 }}
                 className="bg-white w-full max-w-lg rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-3.5 animate-modal-pop"
               >
@@ -487,7 +544,7 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
                     ariaLabel="Status infaq santri"
                   />
                   <input type="text" value={editSantriModal.username} onChange={(e) => setEditSantriModal({ ...editSantriModal, username: e.target.value })} placeholder="Username Ortu" className="app-input px-3 py-2.5 text-xs border border-slate-200 rounded-xl font-mono" />
-                  <input type="text" value={editSantriModal.password} onChange={(e) => setEditSantriModal({ ...editSantriModal, password: e.target.value })} placeholder="Password Ortu" className="app-input px-3 py-2.5 text-xs border border-slate-200 rounded-xl font-mono" />
+                  <input type="text" value={editSantriModal.password} onChange={(e) => setEditSantriModal({ ...editSantriModal, password: e.target.value })} placeholder="Password baru (kosong = tidak diubah)" className="app-input px-3 py-2.5 text-xs border border-slate-200 rounded-xl font-mono" />
                 </div>
                 <div className="flex justify-end gap-2 pt-1">
                   <button type="button" onClick={() => setEditSantriModal(null)} className="px-4 py-2.5 text-xs font-bold rounded-xl bg-slate-100 text-slate-700">Batal</button>
@@ -613,6 +670,45 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {subMenu === "jadwal" && (
+        <JadwalKelasSection mode="admin" kelasAwal={filterViewKelas} data={data} onRefresh={onRefresh} />
+      )}
+
+      {resetOrtuTarget && (
+        <div className="fixed inset-0 z-[95] bg-slate-950/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 animate-soft-fade">
+          <form onSubmit={handleResetAkunAdmin} className="bg-white w-full max-w-md rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-3.5 animate-modal-pop">
+            <h4 className="font-extrabold text-base text-[#0F4C5C]">Reset Akun Orang Tua</h4>
+            <p className="text-xs text-slate-600">Santri: <b>{resetOrtuTarget.nama}</b> ({resetOrtuTarget.nis})</p>
+            {resetResult ? (
+              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs space-y-1 text-[#0F5132]">
+                <p className="font-extrabold">Berhasil direset! Berikan ke orang tua:</p>
+                <p>Username: <b className="font-mono">{resetResult.username}</b></p>
+                <p>Password Sementara: <b className="font-mono">{resetResult.tempPassword}</b></p>
+                <p className="text-[11px] text-slate-600 pt-1">Saat login berikutnya, orang tua wajib mengganti password pribadi.</p>
+              </div>
+            ) : (
+              <>
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                  <input type="checkbox" checked={resetUsernameOpt} onChange={(e) => setResetUsernameOpt(e.target.checked)} />
+                  <span>Kembalikan username ke default NIS singkat</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="Password sementara (kosong = 123456)"
+                  value={resetTempPass}
+                  onChange={(e) => setResetTempPass(e.target.value)}
+                  className="app-input w-full px-3 py-2 text-xs border border-slate-200 rounded-xl font-mono"
+                />
+              </>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setResetOrtuTarget(null)} className="px-4 py-2 text-xs font-bold rounded-xl bg-slate-100 text-slate-700">Tutup</button>
+              {!resetResult && <button type="submit" className="px-5 py-2 text-xs font-bold rounded-xl bg-[#D4AF37] text-slate-950">Reset Sekarang</button>}
+            </div>
+          </form>
         </div>
       )}
     </div>

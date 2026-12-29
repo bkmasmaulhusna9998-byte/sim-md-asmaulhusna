@@ -347,3 +347,235 @@ export function resolveInfaqRecordForMonth(
     isFromLog: false,
   };
 }
+// ===================== v3.6: AKUN ORTU MANDIRI, MAPEL MANUAL & DESAIN JADWAL UNIK =====================
+
+export const DEFAULT_MAPEL_LIST = [
+  { nama: "Iqra / Baca Tulis Al-Qur'an", singkatan: "BTQ", kelasTarget: "SEMUA", urutan: 1 },
+  { nama: "Hafalan Al-Qur'an (Tahfidz)", singkatan: "THF", kelasTarget: "SEMUA", urutan: 2 },
+  { nama: "Tahsin & Tajwid", singkatan: "TAJ", kelasTarget: "SEMUA", urutan: 3 },
+  { nama: "Doa-Doa Harian", singkatan: "DOA", kelasTarget: "SEMUA", urutan: 4 },
+  { nama: "Akidah Akhlak / Adab", singkatan: "AA", kelasTarget: "SEMUA", urutan: 5 },
+  { nama: "Fiqih Ibadah & Praktik Sholat", singkatan: "FQH", kelasTarget: "SEMUA", urutan: 6 },
+  { nama: "Bahasa Arab Dasar", singkatan: "BAR", kelasTarget: "SEMUA", urutan: 7 },
+  { nama: "Menulis Arab / Pegon", singkatan: "PGN", kelasTarget: "SEMUA", urutan: 8 },
+  { nama: "Hadits Pilihan", singkatan: "HDT", kelasTarget: "SEMUA", urutan: 9 },
+  { nama: "Sirah Nabawiyah", singkatan: "SRH", kelasTarget: "SEMUA", urutan: 10 },
+];
+
+export interface DesainJadwalPreset {
+  id: string;
+  nama: string;
+  deskripsi: string;
+  rekomendasi: string;
+  layout: "playful" | "columns" | "editorial" | "ribbon" | "frame" | "parchment";
+  bgStart: string;
+  bgEnd: string;
+  headerBg: string;
+  headerText: string;
+  accentBg: string;
+  accentText: string;
+  cardBg: string;
+  cardBorder: string;
+  ink: string;
+  muted: string;
+  dayBadgeBg: string;
+  dayBadgeText: string;
+  timeBg: string;
+  timeText: string;
+  isDark: boolean;
+  radius: number;
+}
+
+export const DESAIN_JADWAL_PRESETS: DesainJadwalPreset[] = [
+  {
+    id: "ceria-sage",
+    nama: "Ceria Sage & Krem",
+    deskripsi: "Kartu membulat ramah anak dengan aksen sage lembut dan emas hangat.",
+    rekomendasi: "Bawaan Kelas A",
+    layout: "playful",
+    bgStart: "#EDF6F0",
+    bgEnd: "#FDF7EA",
+    headerBg: "#2B6A44",
+    headerText: "#FFFDF7",
+    accentBg: "#F2CE72",
+    accentText: "#1A3B26",
+    cardBg: "#FFFFFF",
+    cardBorder: "#B4D5BE",
+    ink: "#1A3624",
+    muted: "#55705E",
+    dayBadgeBg: "#2B6A44",
+    dayBadgeText: "#FDF8EC",
+    timeBg: "#FBF1D4",
+    timeText: "#7D5B14",
+    isDark: false,
+    radius: 26,
+  },
+  {
+    id: "modern-teal",
+    nama: "Teal Masjid Modern",
+    deskripsi: "Dua kolom rapi bernuansa teal safir & pasir emas geometris.",
+    rekomendasi: "Bawaan Kelas B",
+    layout: "columns",
+    bgStart: "#E6F3F2",
+    bgEnd: "#F7F3EA",
+    headerBg: "#0F4C5C",
+    headerText: "#F6FBF9",
+    accentBg: "#D4AF37",
+    accentText: "#0B2F39",
+    cardBg: "#FFFFFF",
+    cardBorder: "#9DC4C2",
+    ink: "#103635",
+    muted: "#4A6F6D",
+    dayBadgeBg: "#0F4C5C",
+    dayBadgeText: "#F5E7C4",
+    timeBg: "#E6F2F3",
+    timeText: "#0F4C5C",
+    isDark: false,
+    radius: 16,
+  },
+  {
+    id: "zamrud-elegan",
+    nama: "Zamrud & Emas Resmi",
+    deskripsi: "Editorial elegan hijau hutan gelap & emas sampanye senada logo madrasah.",
+    rekomendasi: "Bawaan Kelas C",
+    layout: "editorial",
+    bgStart: "#0B2618",
+    bgEnd: "#17422A",
+    headerBg: "#07180E",
+    headerText: "#FAF5EB",
+    accentBg: "#E5CE93",
+    accentText: "#0E2618",
+    cardBg: "rgba(255,255,255,0.09)",
+    cardBorder: "rgba(229,206,147,0.5)",
+    ink: "#FAF5EB",
+    muted: "#D6CEBC",
+    dayBadgeBg: "#E5CE93",
+    dayBadgeText: "#0E2618",
+    timeBg: "rgba(229,206,147,0.20)",
+    timeText: "#F5E6BF",
+    isDark: true,
+    radius: 18,
+  },
+  {
+    id: "langit-biru",
+    nama: "Biru Langit Tenang",
+    deskripsi: "Pita hari horizontal penuh dengan nuansa biru dongker & langit.",
+    rekomendasi: "Variasi Tambahan",
+    layout: "ribbon",
+    bgStart: "#EDF4FC",
+    bgEnd: "#F8FBFF",
+    headerBg: "#1D4269",
+    headerText: "#F7FBFF",
+    accentBg: "#BFD9F4",
+    accentText: "#14304D",
+    cardBg: "#FFFFFF",
+    cardBorder: "#B7CFE8",
+    ink: "#16324F",
+    muted: "#4E6B89",
+    dayBadgeBg: "#27598C",
+    dayBadgeText: "#FFFFFF",
+    timeBg: "#EAF3FD",
+    timeText: "#1D4269",
+    isDark: false,
+    radius: 20,
+  },
+  {
+    id: "mawar-hangat",
+    nama: "Terakota & Gading",
+    deskripsi: "Bingkai bergaya majalah dengan sentuhan maroon lembut & krem hangat.",
+    rekomendasi: "Variasi Tambahan",
+    layout: "frame",
+    bgStart: "#FBF2EE",
+    bgEnd: "#F6E8DF",
+    headerBg: "#6E2E35",
+    headerText: "#FDF7F4",
+    accentBg: "#E6C29F",
+    accentText: "#4B1F24",
+    cardBg: "#FFFDFB",
+    cardBorder: "#D8B2A5",
+    ink: "#3C1D20",
+    muted: "#785659",
+    dayBadgeBg: "#6E2E35",
+    dayBadgeText: "#FAF0EC",
+    timeBg: "#F6E5DE",
+    timeText: "#6E2E35",
+    isDark: false,
+    radius: 14,
+  },
+  {
+    id: "zaitun-klasik",
+    nama: "Zaitun Klasik",
+    deskripsi: "Nuansa perkamen klasik dua kolom hijau zaitun & krem antik.",
+    rekomendasi: "Variasi Tambahan",
+    layout: "parchment",
+    bgStart: "#F5F3E9",
+    bgEnd: "#E8E3D0",
+    headerBg: "#46522E",
+    headerText: "#FBF9F2",
+    accentBg: "#D4C592",
+    accentText: "#2E361D",
+    cardBg: "#FCFBF5",
+    cardBorder: "#BDB797",
+    ink: "#2F3621",
+    muted: "#61664F",
+    dayBadgeBg: "#46522E",
+    dayBadgeText: "#F7F3E6",
+    timeBg: "#ECE8D7",
+    timeText: "#46522E",
+    isDark: false,
+    radius: 12,
+  },
+];
+
+export function getDefaultTemaKelas(kelas: string): string {
+  const k = (kelas || "").toUpperCase();
+  if (k === "B") return "modern-teal";
+  if (k === "C") return "zamrud-elegan";
+  return "ceria-sage";
+}
+
+export function getDesainJadwalPreset(temaId?: string, kelasFallback?: string): DesainJadwalPreset {
+  const fallbackId = getDefaultTemaKelas(kelasFallback || "A");
+  return (
+    DESAIN_JADWAL_PRESETS.find((t) => t.id === temaId) ||
+    DESAIN_JADWAL_PRESETS.find((t) => t.id === fallbackId) ||
+    DESAIN_JADWAL_PRESETS[0]
+  );
+}
+
+export function generateShortUsername(nis?: string, fallbackId?: number): string {
+  const cleanNis = String(nis || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  if (cleanNis.length >= 4 && cleanNis.length <= 20) return cleanNis;
+  if (cleanNis.length > 0 && cleanNis.length < 4) {
+    return `${cleanNis}${fallbackId || 1}`;
+  }
+  return `santri${fallbackId || Date.now().toString().slice(-4)}`;
+}
+
+export function validateUsernameFormat(raw: string): string | null {
+  const u = (raw || "").trim().toLowerCase();
+  if (u.length < 4) return "Username minimal 4 karakter.";
+  if (u.length > 24) return "Username maksimal 24 karakter.";
+  if (!/^[a-z0-9._-]+$/.test(u)) {
+    return "Username hanya boleh huruf kecil, angka, titik (.), garis bawah (_), atau strip (-) tanpa spasi.";
+  }
+  return null;
+}
+
+export function isWeakOrDefaultPassword(pass: string, extraBlocked: string[] = []): boolean {
+  const p = (pass || "").trim().toLowerCase();
+  const weak = [
+    "123456", "1234567", "12345678", "123456789", "1234567890",
+    "password", "qwerty123", "admin123", "santri123", "asmaulhusna",
+    "000000", "00000000", "111111", "11111111", "madrasah",
+  ];
+  if (weak.includes(p)) return true;
+  if (/^(\d)\1+$/.test(p)) return true;
+  for (const b of extraBlocked) {
+    const clean = (b || "").trim().toLowerCase();
+    if (clean.length >= 3 && p === clean) return true;
+  }
+  return false;
+}

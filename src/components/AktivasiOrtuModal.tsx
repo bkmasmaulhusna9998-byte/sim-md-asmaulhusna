@@ -100,19 +100,30 @@ export default function AktivasiOrtuModal({
                   Salin
                 </button>
               </div>
-              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
-                <div>
-                  <p className="text-[11px] font-semibold text-slate-500">Password</p>
-                  <p className="text-base font-mono font-extrabold text-[#0F5132]">{result.password}</p>
+              {result.isDefaultPassword && result.password ? (
+                <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                  <div>
+                    <p className="text-[11px] font-semibold text-slate-500">Password Awal (Default)</p>
+                    <p className="text-base font-mono font-extrabold text-[#0F5132]">{result.password}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(result.password, "Password")}
+                    className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:border-[#0F5132]"
+                  >
+                    Salin
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(result.password, "Password")}
-                  className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:border-[#0F5132]"
-                >
-                  Salin
-                </button>
-              </div>
+              ) : (
+                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  Akun ini sudah menggunakan <b>password pribadi</b>. Demi keamanan, password tidak ditampilkan. Hubungi wali kelas jika lupa password.
+                </div>
+              )}
+              {result.isDefaultPassword && (
+                <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 p-2.5 rounded-xl">
+                  Setelah masuk, silakan langsung <b>ganti password &amp; username sendiri</b> di tab <b>Atur Akun</b>.
+                </p>
+              )}
             </div>
 
             <div className="flex flex-col sm:flex-row gap-2">
@@ -120,7 +131,7 @@ export default function AktivasiOrtuModal({
                 <button
                   type="button"
                   onClick={() => {
-                    onActivatedLogin(result.kelas, result.username, result.password);
+                    onActivatedLogin(result.kelas, result.username, result.password || "");
                     onClose();
                   }}
                   className="flex-1 py-3 rounded-2xl bg-[#0F5132] text-white font-bold text-sm hover:bg-[#0c4228]"
