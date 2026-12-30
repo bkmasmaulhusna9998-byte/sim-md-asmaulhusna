@@ -21,6 +21,8 @@ import {
   logInfaqSantri,
   masterMapel,
   desainJadwalKelas,
+  kriteriaBintangKelas,
+  perolehanBintangSantri,
 } from "@/db/schema";
 import { eq, desc, and, asc } from "drizzle-orm";
 import {
@@ -35,6 +37,7 @@ import {
   isWeakOrDefaultPassword,
   validateUsernameFormat,
   normalizeSubKelasA,
+  DEFAULT_KRITERIA_BINTANG,
 } from "@/lib/constants";
 
 function hashOrtuPassword(plain: string): string {
@@ -382,6 +385,35 @@ async function initTablesIfNeeded() {
     updated_at TEXT DEFAULT ''
   )`);
 
+  // Migrasi aman v3.8: foto santri + kriteria & perolehan bintang kesolehan tiap kelas
+  await safeAlter("ALTER TABLE data_santri ADD COLUMN foto_url TEXT DEFAULT ''");
+
+  await client.execute(`CREATE TABLE IF NOT EXISTS kriteria_bintang_kelas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kelas TEXT NOT NULL,
+    nama_kriteria TEXT NOT NULL,
+    deskripsi TEXT DEFAULT '',
+    tipe_sumber TEXT DEFAULT 'MANUAL',
+    ikon TEXT DEFAULT '⭐',
+    urutan INTEGER DEFAULT 1,
+    aktif INTEGER DEFAULT 1,
+    updated_at TEXT DEFAULT ''
+  )`);
+
+  await client.execute(`CREATE TABLE IF NOT EXISTS perolehan_bintang_santri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kriteria_id INTEGER NOT NULL,
+    kelas TEXT NOT NULL,
+    santri_id INTEGER NOT NULL,
+    peringkat INTEGER DEFAULT 1,
+    jumlah_bintang INTEGER DEFAULT 5,
+    label_nilai TEXT DEFAULT '',
+    catatan TEXT DEFAULT '',
+    periode TEXT DEFAULT '',
+    updated_by TEXT DEFAULT '',
+    updated_at TEXT DEFAULT ''
+  )`);
+
   tablesInitialized = true;
 }
 
@@ -521,6 +553,23 @@ async function ensureSeedData() {
       },
     ]);
   }
+
+  const existingKriteria = await db.select().from(kriteriaBintangKelas).limit(1);
+  if (existingKriteria.length === 0) {
+    const nowStr = getTimestampWib();
+    await db.insert(kriteriaBintangKelas).values(
+      DEFAULT_KRITERIA_BINTANG.map((k) => ({
+        kelas: k.kelas,
+        namaKriteria: k.namaKriteria,
+        deskripsi: k.deskripsi,
+        tipeSumber: k.tipeSumber,
+        ikon: k.ikon,
+        urutan: k.urutan,
+        aktif: 1,
+        updatedAt: nowStr,
+      }))
+    );
+  }
 }
 
 async function sendWhatsAppMessage(cfg: any, target: string, message: string): Promise<boolean> {
@@ -632,7 +681,7 @@ export async function GET() {
     const [
       sim, staff, santri, ortu, jadwal, presensi, poinB, dok,
       waConfig, pengumuman, aduan, sarpras, kbm, phbi, sop, pendaftaran, infaqLog,
-      mapelList, desainJadwal,
+      mapelList, desainJadwal, kriteriaBintang, perolehanBintang,
     ] = await Promise.all([
       db.select().from(pengaturanSim).limit(1),
       db.select().from(akunStaff),
@@ -653,6 +702,8 @@ export async function GET() {
       db.select().from(logInfaqSantri).orderBy(desc(logInfaqSantri.id)).limit(2000),
       db.select().from(masterMapel).orderBy(desc(masterMapel.aktif), asc(masterMapel.urutan), asc(masterMapel.nama)),
       db.select().from(desainJadwalKelas),
+      db.select().from(kriteriaBintangKelas).orderBy(asc(kriteriaBintangKelas.kelas), asc(kriteriaBintangKelas.urutan), asc(kriteriaBintangKelas.id)),
+      db.select().from(perolehanBintangSantri).orderBy(asc(perolehanBintangSantri.kriteriaId), asc(perolehanBintangSantri.peringkat), asc(perolehanBintangSantri.id)),
     ]);
 
     return NextResponse.json({
@@ -680,6 +731,8 @@ export async function GET() {
       infaqLog,
       masterMapel: mapelList,
       desainJadwal,
+      kriteriaBintang,
+      perolehanBintang,
     });
   } catch (err: any) {
     return NextResponse.json({ ok: false, error: err.message }, { status: 500 });
@@ -1311,6 +1364,7 @@ export async function POST(req: NextRequest) {
         subKelas: kelas === "A" ? normalizeSubKelasA(String(payload.subKelas || "")) : String(payload.subKelas || "Reguler").trim(),
         namaOrtu: String(payload.namaOrtu || `Wali ${nama}`).trim(),
         noWaOrtu: formatWaNumber(String(payload.noWaOrtu || "")),
+        fotoUrl: String(payload.fotoUrl || "").trim(),
         statusInfaqBulanIni: "BELUM",
       }).returning();
       const santriBaru = res[0];
@@ -1364,6 +1418,7 @@ export async function POST(req: NextRequest) {
             : String(payload.subKelas ?? curSantri.subKelas).trim(),
         namaOrtu: String(payload.namaOrtu ?? curSantri.namaOrtu).trim(),
         noWaOrtu: formatWaNumber(String(payload.noWaOrtu ?? curSantri.noWaOrtu ?? "")),
+        fotoUrl: payload.fotoUrl !== undefined ? String(payload.fotoUrl || "").trim() : curSantri.fotoUrl,
         statusInfaqBulanIni: payload.statusInfaqBulanIni || curSantri.statusInfaqBulanIni,
       }).where(eq(dataSantri.id, santriId));
 
@@ -1577,8 +1632,152 @@ export async function POST(req: NextRequest) {
       await db.delete(presensiCapaian).where(eq(presensiCapaian.santriId, santriId));
       await db.delete(logPoinKelasB).where(eq(logPoinKelasB.santriId, santriId));
       await db.delete(logInfaqSantri).where(eq(logInfaqSantri.santriId, santriId));
+      await db.delete(perolehanBintangSantri).where(eq(perolehanBintangSantri.santriId, santriId));
       await db.delete(dataSantri).where(eq(dataSantri.id, santriId));
       return NextResponse.json({ ok: true });
+    }
+
+    if (action === "UPDATE_FOTO_SANTRI") {
+      const santriId = Number(payload.santriId);
+      const rows = await db.select().from(dataSantri).where(eq(dataSantri.id, santriId)).limit(1);
+      if (rows.length === 0) return NextResponse.json({ ok: false, error: "Santri tidak ditemukan." }, { status: 404 });
+      const access = await verifyWaliKelasAccess(payload, rows[0].kelas);
+      if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
+      const fotoUrl = String(payload.fotoUrl || "").trim();
+      if (fotoUrl.length > 450000) {
+        return NextResponse.json({ ok: false, error: "Ukuran foto terlalu besar. Gunakan foto lebih kecil." }, { status: 400 });
+      }
+      await db.update(dataSantri).set({ fotoUrl }).where(eq(dataSantri.id, santriId));
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "SAVE_KRITERIA_BINTANG") {
+      const kelas = String(payload.kelas || "").trim().toUpperCase();
+      const namaKriteria = String(payload.namaKriteria || "").trim();
+      if (!kelas || !namaKriteria) {
+        return NextResponse.json({ ok: false, error: "Kelas dan nama kriteria bintang wajib diisi." }, { status: 400 });
+      }
+      const access = await verifyWaliKelasAccess(payload, kelas);
+      if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
+
+      const allowedTypes = ["MANUAL", "AUTO_POIN_B", "AUTO_CAPAIAN_B"];
+      const tipeRaw = String(payload.tipeSumber || "MANUAL").toUpperCase();
+      const tipeSumber = kelas === "B" && allowedTypes.includes(tipeRaw) ? tipeRaw : "MANUAL";
+
+      const rowObj = {
+        kelas,
+        namaKriteria,
+        deskripsi: String(payload.deskripsi || "").trim(),
+        tipeSumber,
+        ikon: String(payload.ikon || "⭐").trim() || "⭐",
+        urutan: Number(payload.urutan || 1),
+        aktif: payload.aktif === 0 || payload.aktif === false ? 0 : 1,
+        updatedAt: getTimestampWib(),
+      };
+      if (payload.id) {
+        await db.update(kriteriaBintangKelas).set(rowObj).where(eq(kriteriaBintangKelas.id, Number(payload.id)));
+      } else {
+        await db.insert(kriteriaBintangKelas).values(rowObj);
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "DELETE_KRITERIA_BINTANG") {
+      const id = Number(payload.id);
+      const cur = await db.select().from(kriteriaBintangKelas).where(eq(kriteriaBintangKelas.id, id)).limit(1);
+      if (cur.length > 0) {
+        const access = await verifyWaliKelasAccess(payload, cur[0].kelas);
+        if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
+      }
+      await db.delete(perolehanBintangSantri).where(eq(perolehanBintangSantri.kriteriaId, id));
+      await db.delete(kriteriaBintangKelas).where(eq(kriteriaBintangKelas.id, id));
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "SAVE_PEROLEHAN_BINTANG") {
+      const kriteriaId = Number(payload.kriteriaId);
+      const curKrit = await db.select().from(kriteriaBintangKelas).where(eq(kriteriaBintangKelas.id, kriteriaId)).limit(1);
+      if (curKrit.length === 0) {
+        return NextResponse.json({ ok: false, error: "Kriteria bintang tidak ditemukan." }, { status: 404 });
+      }
+      const kelas = curKrit[0].kelas;
+      const access = await verifyWaliKelasAccess(payload, kelas);
+      if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
+
+      const entries: any[] = Array.isArray(payload.entries) ? payload.entries : [];
+      const periode = String(payload.periode || currentMonthWib).trim();
+      const updatedBy = String(payload.updatedBy || "Wali Kelas").trim();
+      const nowStr = getTimestampWib();
+
+      // Validasi santri berasal dari kelas yang sesuai
+      const santriClassRows = await db.select({ id: dataSantri.id }).from(dataSantri).where(eq(dataSantri.kelas, kelas));
+      const validIds = new Set(santriClassRows.map((s) => Number(s.id)));
+
+      await db.delete(perolehanBintangSantri).where(eq(perolehanBintangSantri.kriteriaId, kriteriaId));
+
+      const seenSantri = new Set<number>();
+      let savedCount = 0;
+      for (const item of entries.slice(0, 3)) {
+        const sid = Number(item?.santriId || 0);
+        if (!sid || !validIds.has(sid) || seenSantri.has(sid)) continue;
+        seenSantri.add(sid);
+        const rank = Math.max(1, Math.min(3, Number(item.peringkat || savedCount + 1)));
+        const stars = Math.max(1, Math.min(5, Number(item.jumlahBintang || (rank === 1 ? 5 : rank === 2 ? 4 : 3))));
+        await db.insert(perolehanBintangSantri).values({
+          kriteriaId,
+          kelas,
+          santriId: sid,
+          peringkat: rank,
+          jumlahBintang: stars,
+          labelNilai: String(item.labelNilai || "").trim(),
+          catatan: String(item.catatan || "").trim(),
+          periode,
+          updatedBy,
+          updatedAt: nowStr,
+        });
+        savedCount++;
+      }
+
+      return NextResponse.json({
+        ok: true,
+        savedCount,
+        message:
+          savedCount === 0
+            ? "Pilihan manual dikosongkan (otomatis mengikuti data kelas jika mode otomatis aktif)."
+            : `${savedCount} santri Bintang Kesolehan berhasil disimpan!`,
+      });
+    }
+
+    if (action === "ADD_BONUS_POIN_B") {
+      const santriId = Number(payload.santriId);
+      const delta = Number(payload.poin || 0);
+      if (!santriId || !Number.isFinite(delta) || delta === 0) {
+        return NextResponse.json({ ok: false, error: "Pilih santri Kelas B dan masukkan nominal poin (tidak boleh 0)." }, { status: 400 });
+      }
+      const access = await verifyWaliKelasAccess(payload, "B");
+      if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
+
+      const rows = await db.select().from(dataSantri).where(eq(dataSantri.id, santriId)).limit(1);
+      if (rows.length === 0 || String(rows[0].kelas || "").toUpperCase() !== "B") {
+        return NextResponse.json({ ok: false, error: "Santri Kelas B tidak ditemukan." }, { status: 404 });
+      }
+      const nextPoin = Number(rows[0].totalPoin || 0) + Math.round(delta);
+      await db.update(dataSantri).set({ totalPoin: nextPoin }).where(eq(dataSantri.id, santriId));
+      await db.insert(logPoinKelasB).values({
+        tanggal: todayStr,
+        santriId,
+        hadirPlus3: 0,
+        menulisPlus10: delta > 0 ? Math.round(delta) : 0,
+        sholatRapihPlus5: 0,
+        sholatBercandaMin10: delta < 0 ? Math.round(delta) : 0,
+        bercandaBelajarMin5: 0,
+        totalHariIni: Math.round(delta),
+      });
+      return NextResponse.json({
+        ok: true,
+        totalPoin: nextPoin,
+        message: `Poin ${rows[0].nama} ${delta > 0 ? `+${delta}` : delta} pts (Total kini: ${nextPoin} pts).`,
+      });
     }
 
     if (action === "SAVE_STAFF") {

@@ -56,6 +56,7 @@ export const dataSantri = sqliteTable("data_santri", {
   terakhirAlertInfaq: text("terakhir_alert_infaq").default(""),
   totalPoin: integer("total_poin").default(0),
   totalHadir: integer("total_hadir").default(0),
+  fotoUrl: text("foto_url").default(""),
 });
 
 export const akunOrangtua = sqliteTable("akun_orangtua", {
@@ -250,5 +251,30 @@ export const desainJadwalKelas = sqliteTable("desain_jadwal_kelas", {
   judulPoster: text("judul_poster").default(""),
   subJudulPoster: text("sub_judul_poster").default(""),
   catatanFooter: text("catatan_footer").default(""),
+  updatedAt: text("updated_at").default(""),
+});
+export const kriteriaBintangKelas = sqliteTable("kriteria_bintang_kelas", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  kelas: text("kelas").notNull(), // A | B | C
+  namaKriteria: text("nama_kriteria").notNull(),
+  deskripsi: text("deskripsi").default(""),
+  tipeSumber: text("tipe_sumber").default("MANUAL"), // MANUAL | AUTO_POIN_B | AUTO_CAPAIAN_B
+  ikon: text("ikon").default("⭐"),
+  urutan: integer("urutan").default(1),
+  aktif: integer("aktif").default(1),
+  updatedAt: text("updated_at").default(""),
+});
+
+export const perolehanBintangSantri = sqliteTable("perolehan_bintang_santri", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  kriteriaId: integer("kriteria_id").notNull(),
+  kelas: text("kelas").notNull(),
+  santriId: integer("santri_id").notNull(),
+  peringkat: integer("peringkat").default(1), // 1 | 2 | 3
+  jumlahBintang: integer("jumlah_bintang").default(5),
+  labelNilai: text("label_nilai").default(""),
+  catatan: text("catatan").default(""),
+  periode: text("periode").default(""),
+  updatedBy: text("updated_by").default(""),
   updatedAt: text("updated_at").default(""),
 });

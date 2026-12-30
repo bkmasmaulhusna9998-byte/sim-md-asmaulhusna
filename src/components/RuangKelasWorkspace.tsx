@@ -22,6 +22,9 @@ import {
   SUB_KELAS_A_OPTIONS,
   normalizeSubKelasA,
   formatSubKelasALabel,
+  compressSantriPhoto,
+  computeAutoTop3KelasB,
+  getSantriInitials,
 } from "@/lib/constants";
 import { useToast } from "@/components/ToastSystem";
 import RoundedSelect from "@/components/RoundedSelect";
@@ -29,6 +32,7 @@ import RekapBulananView from "@/components/RekapBulananView";
 import InfaqDetailModal, { InfaqEditTarget } from "@/components/InfaqDetailModal";
 import JadwalKelasSection from "@/components/JadwalKelasSection";
 import PembagianKelasAPanel from "@/components/PembagianKelasAPanel";
+import BintangKesolehanManager from "@/components/BintangKesolehanManager";
 
 const PILIHAN_BARIS_IQRA = [
   "FULL 1 Halaman",
@@ -913,6 +917,7 @@ export default function RuangKelasWorkspace({
   const subMenus = [
     { id: "presensi", label: "Presensi & Capaian" },
     ...(isKelasB ? [{ id: "klasemen", label: "Klasemen Point" }] : []),
+    { id: "bintang", label: "⭐ Bintang Kesolehan" },
     { id: "jadwal", label: "Atur Jadwal" },
     { id: "santri", label: "Data Santri" },
     ...(kelas === "A" ? [{ id: "pembagian_a", label: countABelum > 0 ? `Bagi A Kecil/Besar (${countABelum})` : "Bagi A Kecil/Besar" }] : []),
@@ -1495,15 +1500,69 @@ export default function RuangKelasWorkspace({
       {/* KLASEMEN KELAS B — BOX ROUNDED (bukan tabel Excel) */}
       {subMenu === "klasemen" && isKelasB && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             <div className="bg-white p-4 rounded-2xl border-2 border-[#D4AF37]/80 shadow-sm space-y-2">
-              <h3 className="font-extrabold text-sm text-[#0F5132]">Top 3 Point Terbesar</h3>
-              {top3Poin.map((s: any, i: number) => (
-                <div key={s.id} className="flex justify-between items-center p-2.5 rounded-xl bg-amber-50/70 text-xs">
-                  <span className="font-bold truncate">#{i + 1} {s.nama}</span>
-                  <span className="font-extrabold text-[#0F5132] shrink-0">{s.totalPoin || 0} pts</span>
-                </div>
-              ))}
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-extrabold text-sm text-[#0F5132]">🏆 Top 3 Point Terbesar</h3>
+                <button
+                  type="button"
+                  onClick={() => setSubMenu("bintang")}
+                  className="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-[#0F5132] text-[#F3DC92]"
+                >
+                  + Tambah Point
+                </button>
+              </div>
+              {top3Poin.map((s: any, i: number) => {
+                const fotoSrc = s.fotoUrl ? (s.fotoUrl.startsWith("data:image/") ? s.fotoUrl : normalizeDriveImageUrl(s.fotoUrl)) : "";
+                return (
+                  <div key={s.id} className="flex justify-between items-center gap-2 p-2 rounded-xl bg-amber-50/70 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {fotoSrc ? (
+                        <img src={fotoSrc} alt={s.nama} className="w-8 h-8 rounded-lg object-cover border border-[#D4AF37] shrink-0" />
+                      ) : (
+                        <span className="w-8 h-8 rounded-lg bg-[#0F5132] text-[#F3DC92] flex items-center justify-center text-[10px] font-extrabold shrink-0">
+                          {getSantriInitials(s.nama)}
+                        </span>
+                      )}
+                      <span className="font-bold truncate">#{i + 1} {s.nama}</span>
+                    </div>
+                    <span className="font-extrabold text-[#0F5132] shrink-0">{s.totalPoin || 0} pts</span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="bg-white p-4 rounded-2xl border-2 border-emerald-300 shadow-sm space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-extrabold text-sm text-[#0F4C5C]">🌟 Top 3 Capaian Terbaik</h3>
+                <button
+                  type="button"
+                  onClick={() => setSubMenu("bintang")}
+                  className="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-emerald-50 text-[#0F5132] border border-emerald-200"
+                >
+                  Atur / Foto
+                </button>
+              </div>
+              {computeAutoTop3KelasB(data?.santri || [], data?.presensi || [], "AUTO_CAPAIAN_B").map((item) => {
+                const fotoSrc = item.fotoUrl ? (item.fotoUrl.startsWith("data:image/") ? item.fotoUrl : normalizeDriveImageUrl(item.fotoUrl)) : "";
+                return (
+                  <div key={item.santriId} className="flex justify-between items-center gap-2 p-2 rounded-xl bg-emerald-50/60 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {fotoSrc ? (
+                        <img src={fotoSrc} alt={item.nama} className="w-8 h-8 rounded-lg object-cover border border-emerald-300 shrink-0" />
+                      ) : (
+                        <span className="w-8 h-8 rounded-lg bg-[#0F4C5C] text-white flex items-center justify-center text-[10px] font-extrabold shrink-0">
+                          {getSantriInitials(item.nama)}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <p className="font-bold truncate">#{item.peringkat} {item.nama}</p>
+                        <p className="text-[10px] text-slate-500 truncate">{item.catatan}</p>
+                      </div>
+                    </div>
+                    <span className="font-extrabold text-[#0F5132] shrink-0">{item.labelNilai}</span>
+                  </div>
+                );
+              })}
             </div>
             <div className="bg-white p-4 rounded-2xl border border-sky-200 shadow-sm space-y-2">
               <h3 className="font-extrabold text-sm text-[#0F4C5C]">1–3 Paling Sering Hadir</h3>
@@ -1549,6 +1608,11 @@ export default function RuangKelasWorkspace({
         </div>
       )}
 
+      {/* BINTANG KESOLEHAN TIAP KELAS (3 TERATAS + KRITERIA + FOTO SANTRI) */}
+      {subMenu === "bintang" && (
+        <BintangKesolehanManager kelas={kelas} data={data} staffUser={staffUser} onRefresh={onRefresh} />
+      )}
+
       {/* JADWAL PELAJARAN MULTI-SLOT, MAPEL MANUAL & DESAIN POSTER UNIK */}
       {subMenu === "jadwal" && (
         <JadwalKelasSection mode="wali" kelasAwal={kelas} data={data} staffUser={staffUser} onRefresh={onRefresh} />
@@ -1569,7 +1633,7 @@ export default function RuangKelasWorkspace({
                   onClick={() =>
                     setSantriFormModal({
                       santriId: null, nis: "", nama: "", subKelas: kelas === "A" ? "A Kecil" : "Reguler",
-                      namaOrtu: "", noWaOrtu: "", username: "", password: "", statusInfaqBulanIni: "BELUM",
+                      namaOrtu: "", noWaOrtu: "", fotoUrl: "", username: "", password: "", statusInfaqBulanIni: "BELUM",
                     })
                   }
                   className="px-4 py-2 text-xs font-bold rounded-xl bg-[#0F5132] text-white shadow-sm"
@@ -1659,6 +1723,18 @@ export default function RuangKelasWorkspace({
                 return (
                   <div key={s.id} className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        {s.fotoUrl ? (
+                          <img
+                            src={s.fotoUrl.startsWith("data:image/") ? s.fotoUrl : normalizeDriveImageUrl(s.fotoUrl)}
+                            alt={s.nama}
+                            className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0 mt-0.5"
+                          />
+                        ) : (
+                          <div className="w-11 h-11 rounded-xl bg-emerald-50 border border-emerald-200 text-[#0F5132] flex items-center justify-center text-xs font-extrabold shrink-0 mt-0.5">
+                            {getSantriInitials(s.nama)}
+                          </div>
+                        )}
                       <div className="min-w-0">
                         <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600">{s.nis}</span>
                         <h4 className="text-sm font-extrabold text-slate-900 mt-1 truncate">{s.nama}</h4>
@@ -1690,6 +1766,7 @@ export default function RuangKelasWorkspace({
                           );
                         })()}
                       </div>
+                      </div>
                       <button
                         type="button"
                         onClick={() => toggleInfaqQuick(s)}
@@ -1718,7 +1795,7 @@ export default function RuangKelasWorkspace({
                           setSantriFormModal({
                             santriId: s.id, nis: s.nis || "", nama: s.nama || "",
                             subKelas: kelas === "A" ? normalizeSubKelasA(s.subKelas) : (s.subKelas || "Reguler"),
-                            namaOrtu: s.namaOrtu || "", noWaOrtu: s.noWaOrtu || "",
+                            namaOrtu: s.namaOrtu || "", noWaOrtu: s.noWaOrtu || "", fotoUrl: s.fotoUrl || "",
                             username: akun?.username || "", password: "", statusInfaqBulanIni: s.statusInfaqBulanIni || "BELUM",
                           })
                         }
@@ -1796,6 +1873,38 @@ export default function RuangKelasWorkspace({
                       {santriFormModal.santriId ? "Password Baru (kosong = tidak diubah)" : "Password Awal (kosong = 123456)"}
                     </label>
                     <input type="text" placeholder={santriFormModal.santriId ? "Biarkan kosong jika tetap" : "Default 123456"} value={santriFormModal.password} onChange={(e) => setSantriFormModal({ ...santriFormModal, password: e.target.value })} className="app-input w-full px-3 py-2 text-xs border border-slate-200 rounded-xl font-mono" />
+                  </div>
+                  <div className="sm:col-span-2 p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center gap-3">
+                    {santriFormModal.fotoUrl ? (
+                      <img
+                        src={santriFormModal.fotoUrl.startsWith("data:image/") ? santriFormModal.fotoUrl : normalizeDriveImageUrl(santriFormModal.fotoUrl)}
+                        alt="Preview Foto"
+                        className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-xl bg-[#0F5132] text-[#F3DC92] flex items-center justify-center text-xs font-extrabold shrink-0">
+                        {getSantriInitials(santriFormModal.nama || "ST")}
+                      </div>
+                    )}
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <label className="text-[11px] font-bold text-slate-700 block">Foto Santri (tampil di Bintang Kesolehan)</label>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          try {
+                            const url = await compressSantriPhoto(f);
+                            setSantriFormModal((prev: any) => ({ ...prev, fotoUrl: url }));
+                            notify("Foto siap disimpan.", "info");
+                          } catch (err: any) {
+                            notify(err?.message || "Gagal membaca foto.", "error");
+                          }
+                        }}
+                        className="text-[11px] w-full"
+                      />
+                    </div>
                   </div>
                 </div>
                 <div className="flex justify-end gap-2 pt-1">

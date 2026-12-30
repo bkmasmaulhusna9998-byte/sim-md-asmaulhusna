@@ -607,3 +607,269 @@ export function formatSubKelasALabel(raw?: string | null): string {
   const norm = normalizeSubKelasA(raw);
   return norm || "Belum Diatur";
 }
+// ===================== v3.8: BINTANG KESOLEHAN TIAP KELAS (TOP 3 + FOTO) =====================
+
+export const IKON_BINTANG_OPTIONS = [
+  { value: "⭐", label: "⭐ Bintang Emas" },
+  { value: "🏆", label: "🏆 Piala Juara" },
+  { value: "🌟", label: "🌟 Bintang Bersinar" },
+  { value: "📖", label: "📖 Al-Qur'an / Iqra" },
+  { value: "🕌", label: "🕌 Adab & Ibadah" },
+  { value: "🏅", label: "🏅 Medali Prestasi" },
+  { value: "💎", label: "💎 Istiqamah" },
+  { value: "🌙", label: "🌙 Akhlak Mulia" },
+];
+
+export const DEFAULT_KRITERIA_BINTANG = [
+  {
+    kelas: "A",
+    namaKriteria: "Bintang Adab & Kesolehan",
+    deskripsi: "Santri dengan akhlak mulia, sopan santun, dan doa harian terbaik di Kelas A.",
+    tipeSumber: "MANUAL",
+    ikon: "⭐",
+    urutan: 1,
+  },
+  {
+    kelas: "A",
+    namaKriteria: "Bintang Iqra & Semangat Mengaji",
+    deskripsi: "Santri paling rajin membaca Iqra dan aktif mengikuti pembelajaran Kelas A.",
+    tipeSumber: "MANUAL",
+    ikon: "📖",
+    urutan: 2,
+  },
+  {
+    kelas: "B",
+    namaKriteria: "Top 3 Point Terbaik",
+    deskripsi: "3 santri dengan perolehan total point tertinggi di Kelas B (termasuk tambahan point).",
+    tipeSumber: "AUTO_POIN_B",
+    ikon: "🏆",
+    urutan: 1,
+  },
+  {
+    kelas: "B",
+    namaKriteria: "Top 3 Capaian Terbaik",
+    deskripsi: "3 santri dengan capaian ngaji (Iqra/Al-Qur'an) dan nilai rata-rata terbaik di Kelas B.",
+    tipeSumber: "AUTO_CAPAIAN_B",
+    ikon: "🌟",
+    urutan: 2,
+  },
+  {
+    kelas: "C",
+    namaKriteria: "Bintang Tahfidz & Tajwid",
+    deskripsi: "Santri dengan kelancaran hafalan Al-Qur'an dan tajwid terbaik di Kelas C.",
+    tipeSumber: "MANUAL",
+    ikon: "📖",
+    urutan: 1,
+  },
+  {
+    kelas: "C",
+    namaKriteria: "Bintang Kesolehan & Istiqamah",
+    deskripsi: "Santri paling disiplin ibadah, adab, dan istiqamah hadir di Kelas C.",
+    tipeSumber: "MANUAL",
+    ikon: "🕌",
+    urutan: 2,
+  },
+];
+
+export function getSantriInitials(nama?: string | null): string {
+  const parts = String(nama || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "ST";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
+export function formatShortCapaianFromPresensi(pr: any): string {
+  if (!pr) return "";
+  if (pr.jenisCapaian === "Iqra") {
+    const jilid = pr.iqraJilid || "Iqra";
+    const hal = pr.iqraHalaman ? ` Hal ${pr.iqraHalaman}` : "";
+    return `${jilid}${hal}`;
+  }
+  if (pr.jenisCapaian === "Hafalan Al-Quran") {
+    const qList = parseQuranList(pr);
+    if (qList.length > 1) return `${qList.length} Surat (${qList[0].quranSurat} dll.)`;
+    if (qList.length === 1) return `${qList[0].quranSurat}${qList[0].quranAyat ? ` (${qList[0].quranAyat})` : ""}`;
+    return "Hafalan Al-Qur'an";
+  }
+  return pr.doaAdab || pr.jenisCapaian || "";
+}
+
+export interface ResolvedBintangItem {
+  peringkat: number;
+  santriId: number;
+  nama: string;
+  nis: string;
+  kelas: string;
+  subKelasLabel: string;
+  fotoUrl: string;
+  jumlahBintang: number;
+  labelNilai: string;
+  catatan: string;
+  isAuto: boolean;
+}
+
+export function computeAutoTop3KelasB(
+  santriAll: any[],
+  presensiAll: any[],
+  tipeSumber: "AUTO_POIN_B" | "AUTO_CAPAIAN_B"
+): ResolvedBintangItem[] {
+  const santriB = (santriAll || []).filter((s: any) => String(s.kelas || "").toUpperCase() === "B");
+  if (santriB.length === 0) return [];
+
+  if (tipeSumber === "AUTO_POIN_B") {
+    const sorted = [...santriB].sort(
+      (a, b) =>
+        Number(b.totalPoin || 0) - Number(a.totalPoin || 0) ||
+        Number(b.totalHadir || 0) - Number(a.totalHadir || 0) ||
+        String(a.nama || "").localeCompare(String(b.nama || ""), "id")
+    );
+    return sorted.slice(0, 3).map((s, idx) => ({
+      peringkat: idx + 1,
+      santriId: Number(s.id),
+      nama: String(s.nama || ""),
+      nis: String(s.nis || ""),
+      kelas: "B",
+      subKelasLabel: String(s.subKelas || "Reguler"),
+      fotoUrl: String(s.fotoUrl || ""),
+      jumlahBintang: idx === 0 ? 5 : idx === 1 ? 4 : 3,
+      labelNilai: `${Number(s.totalPoin || 0)} pts`,
+      catatan: `Hadir ${Number(s.totalHadir || 0)}x • Klasemen Point Kelas B`,
+      isAuto: true,
+    }));
+  }
+
+  // AUTO_CAPAIAN_B: nilai rata-rata + jumlah setoran + capaian terbaru
+  const presensiB = (presensiAll || []).filter(
+    (p: any) => String(p.kelas || "").toUpperCase() === "B" && p.statusHadir === "Masuk"
+  );
+
+  const scored = santriB.map((s) => {
+    const logs = presensiB.filter((p: any) => Number(p.santriId) === Number(s.id));
+    const nums: number[] = [];
+    for (const p of logs) {
+      const qList = parseQuranList(p);
+      if (qList.length > 0) {
+        for (const q of qList) {
+          const n = extractScoreNumber(q.nilai);
+          if (n !== null) nums.push(n);
+        }
+      }
+      const nMain = extractScoreNumber(p.nilai);
+      if (nMain !== null && qList.length <= 1) nums.push(nMain);
+    }
+    const avgScore = nums.length > 0 ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
+    const latest = logs[0] || null;
+    const latestCap = latest ? formatShortCapaianFromPresensi(latest) : "";
+    return {
+      s,
+      avgScore,
+      hasScore: nums.length > 0 ? 1 : 0,
+      setoranCount: logs.length,
+      latestCap,
+    };
+  });
+
+  scored.sort(
+    (a, b) =>
+      b.hasScore - a.hasScore ||
+      b.avgScore - a.avgScore ||
+      b.setoranCount - a.setoranCount ||
+      Number(b.s.totalHadir || 0) - Number(a.s.totalHadir || 0) ||
+      Number(b.s.totalPoin || 0) - Number(a.s.totalPoin || 0)
+  );
+
+  return scored.slice(0, 3).map((item, idx) => {
+    const labelNilai =
+      item.hasScore
+        ? formatScoreWithPredikat(item.avgScore)
+        : item.setoranCount > 0
+        ? `${item.setoranCount} Setoran`
+        : `${Number(item.s.totalHadir || 0)}x Hadir`;
+    const catatan = item.latestCap
+      ? `${item.latestCap}${item.setoranCount > 0 ? ` • ${item.setoranCount}x capaian` : ""}`
+      : `Hadir ${Number(item.s.totalHadir || 0)}x`;
+
+    return {
+      peringkat: idx + 1,
+      santriId: Number(item.s.id),
+      nama: String(item.s.nama || ""),
+      nis: String(item.s.nis || ""),
+      kelas: "B",
+      subKelasLabel: String(item.s.subKelas || "Reguler"),
+      fotoUrl: String(item.s.fotoUrl || ""),
+      jumlahBintang: idx === 0 ? 5 : idx === 1 ? 4 : 3,
+      labelNilai,
+      catatan,
+      isAuto: true,
+    };
+  });
+}
+
+export function resolveTop3BintangForKriteria(
+  kriteria: any,
+  santriAll: any[],
+  presensiAll: any[],
+  perolehanAll: any[]
+): ResolvedBintangItem[] {
+  const manualRows = (perolehanAll || [])
+    .filter((p: any) => Number(p.kriteriaId) === Number(kriteria.id))
+    .sort((a: any, b: any) => Number(a.peringkat || 9) - Number(b.peringkat || 9))
+    .slice(0, 3);
+
+  if (manualRows.length > 0) {
+    const out: ResolvedBintangItem[] = [];
+    for (const row of manualRows) {
+      const s = (santriAll || []).find((x: any) => Number(x.id) === Number(row.santriId));
+      if (!s) continue;
+      const kls = String(s.kelas || kriteria.kelas || "").toUpperCase();
+      out.push({
+        peringkat: Number(row.peringkat || out.length + 1),
+        santriId: Number(s.id),
+        nama: String(s.nama || ""),
+        nis: String(s.nis || ""),
+        kelas: kls,
+        subKelasLabel: kls === "A" ? formatSubKelasALabel(s.subKelas) : String(s.subKelas || "Reguler"),
+        fotoUrl: String(s.fotoUrl || ""),
+        jumlahBintang: Number(row.jumlahBintang || 5),
+        labelNilai: String(row.labelNilai || (kls === "B" ? `${Number(s.totalPoin || 0)} pts` : `${Number(row.jumlahBintang || 5)} Bintang`)),
+        catatan: String(row.catatan || ""),
+        isAuto: false,
+      });
+    }
+    if (out.length > 0) return out;
+  }
+
+  if (kriteria.tipeSumber === "AUTO_POIN_B" || kriteria.tipeSumber === "AUTO_CAPAIAN_B") {
+    return computeAutoTop3KelasB(santriAll, presensiAll, kriteria.tipeSumber);
+  }
+  return [];
+}
+
+export function compressSantriPhoto(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Gagal membaca file foto."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("File bukan gambar yang valid."));
+      img.onload = () => {
+        const size = 260;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return reject(new Error("Browser tidak mendukung Canvas."));
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = Math.max(0, (img.height - minSide) * 0.22);
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        resolve(canvas.toDataURL("image/jpeg", 0.8));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}

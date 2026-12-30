@@ -13,6 +13,7 @@ import AktivasiOrtuModal from "@/components/AktivasiOrtuModal";
 import { ToastProvider, useToast } from "@/components/ToastSystem";
 import { DAFTAR_MENU_INTERNAL, HARI_MINGGUAN, formatRupiah, parseQuranList, getDesainJadwalPreset, normalizeSubKelasA, formatSubKelasALabel } from "@/lib/constants";
 import JadwalPosterModal from "@/components/JadwalPosterModal";
+import BintangKesolehanShowcase from "@/components/BintangKesolehanShowcase";
 import RoundedSelect from "@/components/RoundedSelect";
 import { normalizeDriveImageUrl } from "@/lib/drive";
 
@@ -430,9 +431,17 @@ function SimAppContent() {
               {/* Kartu Identitas Ananda */}
               <div className={`bg-gradient-to-r from-[#0F5132] to-[#0F4C5C] text-white p-4 sm:p-5 ${radius} shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-white/15 border border-[#D4AF37]/60 flex items-center justify-center text-lg font-extrabold shrink-0">
-                    {santriOrtu.kelas}
-                  </div>
+                  {santriOrtu.fotoUrl ? (
+                    <img
+                      src={santriOrtu.fotoUrl.startsWith("data:image/") ? santriOrtu.fotoUrl : normalizeDriveImageUrl(santriOrtu.fotoUrl)}
+                      alt={santriOrtu.nama}
+                      className="w-14 h-14 rounded-2xl object-cover border-2 border-[#D4AF37] shrink-0 bg-white/10"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-2xl bg-white/15 border border-[#D4AF37]/60 flex items-center justify-center text-lg font-extrabold shrink-0">
+                      {santriOrtu.kelas}
+                    </div>
+                  )}
                   <div>
                     <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-widest text-[#E6C768]">
                       Portal Wali Santri • Kelas {santriOrtu.kelas} ({santriOrtu.kelas === "A" ? formatSubKelasALabel(santriOrtu.subKelas) : (santriOrtu.subKelas || "Reguler")})
@@ -1055,45 +1064,8 @@ function SimAppContent() {
                     </div>
                   </div>
 
-                  {/* Laporan Kehadiran & Capaian Harian — Box Rounded (bukan tabel Excel) */}
-                  <div className={`bg-white p-4 sm:p-5 ${radius} border border-slate-200 shadow-sm space-y-3`}>
-                    <h3 className="text-sm sm:text-base font-extrabold text-[#0F4C5C]">Aktivitas &amp; Presensi Harian Terbaru</h3>
-                    {(data.presensi || []).length === 0 ? (
-                      <p className="text-xs text-slate-500 py-4 text-center">Belum ada catatan presensi harian.</p>
-                    ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                        {(data.presensi || []).slice(0, 12).map((pr: any) => {
-                          const s = (data.santri || []).find((x: any) => x.id === pr.santriId);
-                          return (
-                            <div key={pr.id} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[#0F4C5C]">
-                                  Kls {pr.kelas} • {pr.tanggal}
-                                </span>
-                                <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                                  pr.statusHadir === "Masuk" ? "bg-emerald-100 text-emerald-800"
-                                  : pr.statusHadir === "Izin" ? "bg-amber-100 text-amber-800"
-                                  : pr.statusHadir === "Sakit" ? "bg-sky-100 text-sky-800"
-                                  : "bg-rose-100 text-rose-800"
-                                }`}>
-                                  {pr.statusHadir}
-                                </span>
-                              </div>
-                              <p className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">{s?.nama || "Santri"}</p>
-                              <div className="flex items-center justify-between gap-2">
-                                <p className="text-[11px] text-slate-600 truncate">{formatCapaianText(pr)}</p>
-                                {pr.nilai && pr.statusHadir === "Masuk" && (
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 border border-[#D4AF37]/60 text-[#0F5132] shrink-0">
-                                    {pr.nilai}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
+                  {/* Perolehan Bintang Kesolehan — 3 Teratas Tiap Kelas (dengan Foto, Nama & Kelas) */}
+                  <BintangKesolehanShowcase data={data} radius={radius} />
                 </div>
               )}
 

@@ -1,7 +1,8 @@
 "use client";
 import React, { useState } from "react";
 import * as XLSX from "xlsx";
-import { DAFTAR_FONT, PILIHAN_BENTUK, TEMA_LATAR_KELAS, DAFTAR_MENU_INTERNAL, SUB_KELAS_A_OPTIONS, normalizeSubKelasA, formatSubKelasALabel } from "@/lib/constants";
+import { DAFTAR_FONT, PILIHAN_BENTUK, TEMA_LATAR_KELAS, DAFTAR_MENU_INTERNAL, SUB_KELAS_A_OPTIONS, normalizeSubKelasA, formatSubKelasALabel, compressSantriPhoto, getSantriInitials } from "@/lib/constants";
+import { normalizeDriveImageUrl } from "@/lib/drive";
 import { useToast } from "@/components/ToastSystem";
 import LogoMadrasah from "@/components/LogoMadrasah";
 import RoundedSelect from "@/components/RoundedSelect";
@@ -566,7 +567,7 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
                           type="button"
                           onClick={() => setEditSantriModal({
                             santriId: s.id, kelas: s.kelas, nama: s.nama, subKelas: s.kelas === "A" ? normalizeSubKelasA(s.subKelas) : s.subKelas, namaOrtu: s.namaOrtu,
-                            noWaOrtu: s.noWaOrtu || "", statusInfaqBulanIni: s.statusInfaqBulanIni,
+                            noWaOrtu: s.noWaOrtu || "", fotoUrl: s.fotoUrl || "", statusInfaqBulanIni: s.statusInfaqBulanIni,
                             username: ortu?.username || "", password: "",
                           })}
                           className="flex-1 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-[#0F4C5C] hover:border-[#0F4C5C]"
@@ -642,6 +643,38 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
                   />
                   <input type="text" value={editSantriModal.username} onChange={(e) => setEditSantriModal({ ...editSantriModal, username: e.target.value })} placeholder="Username Ortu" className="app-input px-3 py-2.5 text-xs border border-slate-200 rounded-xl font-mono" />
                   <input type="text" value={editSantriModal.password} onChange={(e) => setEditSantriModal({ ...editSantriModal, password: e.target.value })} placeholder="Password baru (kosong = tidak diubah)" className="app-input px-3 py-2.5 text-xs border border-slate-200 rounded-xl font-mono" />
+                  <div className="sm:col-span-2 p-2.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center gap-3">
+                    {editSantriModal.fotoUrl ? (
+                      <img
+                        src={editSantriModal.fotoUrl.startsWith("data:image/") ? editSantriModal.fotoUrl : normalizeDriveImageUrl(editSantriModal.fotoUrl)}
+                        alt="Foto Santri"
+                        className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-11 h-11 rounded-xl bg-[#0F5132] text-[#F3DC92] flex items-center justify-center text-xs font-extrabold shrink-0">
+                        {getSantriInitials(editSantriModal.nama)}
+                      </div>
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[11px] font-bold text-slate-700">Foto Santri (Bintang Kesolehan)</p>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          try {
+                            const url = await compressSantriPhoto(f);
+                            setEditSantriModal((prev: any) => ({ ...prev, fotoUrl: url }));
+                            notify("Foto siap disimpan.", "info");
+                          } catch (err: any) {
+                            notify(err?.message || "Gagal membaca foto.", "error");
+                          }
+                        }}
+                        className="text-[11px] w-full mt-0.5"
+                      />
+                    </div>
+                  </div>
                 </div>
                 <div className="flex justify-end gap-2 pt-1">
                   <button type="button" onClick={() => setEditSantriModal(null)} className="px-4 py-2.5 text-xs font-bold rounded-xl bg-slate-100 text-slate-700">Batal</button>
