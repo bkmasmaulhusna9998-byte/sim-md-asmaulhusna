@@ -856,17 +856,32 @@ export function compressSantriPhoto(file: File): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error("File bukan gambar yang valid."));
       img.onload = () => {
-        const size = 260;
+        // Rasio vertikal 3:4 (300x400) agar pas full sebatang di kartu Bintang Kesolehan vertikal
+        const targetW = 300;
+        const targetH = 400;
+        const targetRatio = targetW / targetH;
+        const srcRatio = img.width / img.height;
+
+        let sx = 0;
+        let sy = 0;
+        let sw = img.width;
+        let sh = img.height;
+
+        if (srcRatio > targetRatio) {
+          sw = img.height * targetRatio;
+          sx = (img.width - sw) / 2;
+        } else {
+          sh = img.width / targetRatio;
+          sy = Math.max(0, (img.height - sh) * 0.18);
+        }
+
         const canvas = document.createElement("canvas");
-        canvas.width = size;
-        canvas.height = size;
+        canvas.width = targetW;
+        canvas.height = targetH;
         const ctx = canvas.getContext("2d");
         if (!ctx) return reject(new Error("Browser tidak mendukung Canvas."));
-        const minSide = Math.min(img.width, img.height);
-        const sx = (img.width - minSide) / 2;
-        const sy = Math.max(0, (img.height - minSide) * 0.22);
-        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-        resolve(canvas.toDataURL("image/jpeg", 0.8));
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
+        resolve(canvas.toDataURL("image/jpeg", 0.82));
       };
       img.src = String(reader.result);
     };

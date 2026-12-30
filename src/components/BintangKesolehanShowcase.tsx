@@ -7,44 +7,44 @@ import {
 } from "@/lib/constants";
 import { normalizeDriveImageUrl } from "@/lib/drive";
 
-const RANK_STYLE: Record<number, { ring: string; badge: string; cardBg: string; label: string }> = {
+const RANK_STYLE: Record<number, { border: string; badge: string; label: string }> = {
   1: {
-    ring: "ring-2 ring-[#D4AF37]",
+    border: "border-[#D4AF37] ring-1 ring-[#D4AF37]/60",
     badge: "bg-gradient-to-br from-[#F4D675] to-[#C89B26] text-slate-950",
-    cardBg: "bg-gradient-to-r from-[#FFFDF5] to-[#FAF5E4] border-[#D4AF37]/70",
     label: "Juara 1",
   },
   2: {
-    ring: "ring-2 ring-slate-300",
-    badge: "bg-gradient-to-br from-slate-200 to-slate-400 text-slate-900",
-    cardBg: "bg-white border-slate-200",
+    border: "border-slate-300",
+    badge: "bg-gradient-to-br from-slate-100 to-slate-300 text-slate-900",
     label: "Juara 2",
   },
   3: {
-    ring: "ring-2 ring-amber-600/50",
+    border: "border-amber-400/70",
     badge: "bg-gradient-to-br from-amber-200 to-amber-500 text-amber-950",
-    cardBg: "bg-white border-amber-200/80",
     label: "Juara 3",
   },
 };
 
-const KELAS_THEME: Record<"A" | "B" | "C", { header: string; pill: string; avatarBg: string; subtitle: string }> = {
+const KELAS_THEME: Record<
+  "A" | "B" | "C",
+  { header: string; pill: string; fallbackGrad: string; subtitle: string }
+> = {
   A: {
     header: "from-[#0F5132] to-[#1D6B44]",
     pill: "bg-emerald-50 text-[#0F5132] border-emerald-200",
-    avatarBg: "bg-emerald-700 text-emerald-50",
+    fallbackGrad: "from-[#166534] via-[#0F5132] to-[#082B1B]",
     subtitle: "Kriteria Bintang Kesolehan Wali Kelas A",
   },
   B: {
     header: "from-[#0F4C5C] to-[#0F5132]",
     pill: "bg-sky-50 text-[#0F4C5C] border-sky-200",
-    avatarBg: "bg-[#0F4C5C] text-sky-50",
+    fallbackGrad: "from-[#0F4C5C] via-[#0E594A] to-[#092C28]",
     subtitle: "Top 3 Point Terbaik & Capaian Terbaik Kelas B",
   },
   C: {
     header: "from-[#0B2E1E] to-[#164A32]",
     pill: "bg-amber-50 text-[#7C5E1A] border-[#D4AF37]/60",
-    avatarBg: "bg-[#153D2A] text-[#F2DC9B]",
+    fallbackGrad: "from-[#15422B] via-[#0E2F1E] to-[#071A10]",
     subtitle: "Kriteria Bintang Kesolehan Wali Kelas C",
   },
 };
@@ -67,35 +67,6 @@ export default function BintangKesolehanShowcase({
   const kelasList: ("A" | "B" | "C")[] =
     filterKelas === "SEMUA" ? ["A", "B", "C"] : [filterKelas];
 
-  const renderFoto = (fotoUrl: string, nama: string, kelas: "A" | "B" | "C", rank: number) => {
-    const src = fotoUrl ? (fotoUrl.startsWith("data:image/") ? fotoUrl : normalizeDriveImageUrl(fotoUrl)) : "";
-    const rs = RANK_STYLE[rank] || RANK_STYLE[3];
-    const kt = KELAS_THEME[kelas] || KELAS_THEME.A;
-    return (
-      <div className="relative shrink-0">
-        {src ? (
-          <img
-            src={src}
-            alt={nama}
-            className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover bg-slate-100 ${rs.ring} shadow-sm`}
-          />
-        ) : (
-          <div
-            className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center font-extrabold text-base sm:text-lg ${kt.avatarBg} ${rs.ring} shadow-sm`}
-          >
-            {getSantriInitials(nama)}
-          </div>
-        )}
-        <span
-          className={`absolute -top-1.5 -left-1.5 w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold shadow ${rs.badge}`}
-          title={rs.label}
-        >
-          {rank}
-        </span>
-      </div>
-    );
-  };
-
   return (
     <section className={`bg-white p-4 sm:p-6 ${radius} border border-slate-200 shadow-sm space-y-5`}>
       {/* Header Papan Bintang Kesolehan */}
@@ -108,7 +79,7 @@ export default function BintangKesolehanShowcase({
             Perolehan Bintang Kesolehan (3 Teratas Tiap Kelas)
           </h3>
           <p className="text-xs text-slate-500">
-            Apresiasi santri terbaik di Kelas A, Kelas B (Point &amp; Capaian Terbaik), dan Kelas C berdasarkan kriteria masing-masing wali kelas.
+            Apresiasi 3 santri terbaik di Kelas A, Kelas B (Point &amp; Capaian Terbaik), dan Kelas C dalam tampilan 3 batang foto vertikal penuh.
           </p>
         </div>
 
@@ -196,44 +167,88 @@ export default function BintangKesolehanShowcase({
                         </div>
 
                         {top3.length === 0 ? (
-                          <div className="py-5 px-3 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-500">
+                          <div className="py-10 px-3 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-500">
                             Belum ditentukan oleh Wali Kelas {kls}.
                           </div>
                         ) : (
-                          <div className="space-y-2.5">
+                          /* 3 BATANG VERTIKAL FULL FOTO — SEUKURAN AREA KATEGORI */
+                          <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
                             {top3.map((item) => {
                               const rs = RANK_STYLE[item.peringkat] || RANK_STYLE[3];
+                              const fotoSrc = item.fotoUrl
+                                ? item.fotoUrl.startsWith("data:image/")
+                                  ? item.fotoUrl
+                                  : normalizeDriveImageUrl(item.fotoUrl)
+                                : "";
+                              const kelasBadge =
+                                item.subKelasLabel &&
+                                item.subKelasLabel !== "Reguler" &&
+                                item.subKelasLabel !== "Belum Diatur"
+                                  ? `Kls ${item.kelas} • ${item.subKelasLabel}`
+                                  : `Kelas ${item.kelas}`;
+
                               return (
                                 <div
                                   key={`${krit.id}-${item.santriId}-${item.peringkat}`}
-                                  className={`p-3 rounded-2xl border flex items-center gap-3 transition hover:shadow-sm ${rs.cardBg}`}
+                                  className={`group relative h-[245px] sm:h-[295px] rounded-2xl overflow-hidden border-2 shadow-sm transition hover:shadow-md ${rs.border}`}
                                 >
-                                  {renderFoto(item.fotoUrl, item.nama, kls, item.peringkat)}
-
-                                  <div className="min-w-0 flex-1 space-y-1">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${kt.pill}`}>
-                                        Kelas {item.kelas}{item.subKelasLabel && item.subKelasLabel !== "Reguler" && item.subKelasLabel !== "Belum Diatur" ? ` • ${item.subKelasLabel}` : ""}
-                                      </span>
-                                      <span className="text-[11px] text-amber-500 tracking-tight" aria-label={`${item.jumlahBintang} bintang`}>
-                                        {"★".repeat(Math.max(1, Math.min(5, item.jumlahBintang)))}
-                                      </span>
+                                  {/* Foto Full Sebatang Vertikal */}
+                                  {fotoSrc ? (
+                                    <img
+                                      src={fotoSrc}
+                                      alt={item.nama}
+                                      className="absolute inset-0 w-full h-full object-cover object-top transition duration-300 group-hover:scale-[1.03]"
+                                    />
+                                  ) : (
+                                    <div
+                                      className={`absolute inset-0 bg-gradient-to-b ${kt.fallbackGrad} flex flex-col items-center justify-center pb-14`}
+                                    >
+                                      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/15 border border-[#D4AF37]/70 flex items-center justify-center text-xl sm:text-2xl font-extrabold text-[#F3DC92] shadow">
+                                        {getSantriInitials(item.nama)}
+                                      </div>
                                     </div>
-                                    <p className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
-                                      {item.nama}
-                                    </p>
-                                    {item.catatan && (
-                                      <p className="text-[11px] text-slate-600 truncate">{item.catatan}</p>
+                                  )}
+
+                                  {/* Vignette Halus Atas & Gradasi Gelap Bawah agar Teks Selalu Terbaca */}
+                                  <div className="absolute inset-0 bg-gradient-to-b from-slate-950/50 via-transparent via-40% to-slate-950/95 pointer-events-none" />
+
+                                  {/* Baris Atas: Nomor Juara & Badge Poin / Nilai */}
+                                  <div className="relative z-10 p-2 sm:p-2.5 flex items-start justify-between gap-1">
+                                    <span
+                                      className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-[11px] sm:text-xs font-extrabold shadow-md shrink-0 ${rs.badge}`}
+                                      title={rs.label}
+                                    >
+                                      {item.peringkat}
+                                    </span>
+                                    {item.labelNilai && (
+                                      <span className="px-1.5 sm:px-2 py-0.5 rounded-lg bg-[#0F5132]/90 border border-[#D4AF37]/70 text-[#F3DC92] text-[9px] sm:text-[10px] font-extrabold shadow backdrop-blur-sm truncate max-w-[72%]">
+                                        {item.labelNilai}
+                                      </span>
                                     )}
                                   </div>
 
-                                  {item.labelNilai && (
-                                    <div className="shrink-0 text-right">
-                                      <span className="inline-block px-2.5 py-1 rounded-xl bg-[#0F5132] text-[#F3DC92] text-[11px] font-extrabold shadow-sm">
-                                        {item.labelNilai}
+                                  {/* Bagian Bawah: Bintang, Nama Lengkap, Kelas & Catatan */}
+                                  <div className="absolute inset-x-0 bottom-0 z-10 p-2 sm:p-3 space-y-1 text-white">
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      <span
+                                        className="text-[10px] sm:text-[11px] text-[#F4D675] leading-none drop-shadow"
+                                        aria-label={`${item.jumlahBintang} bintang`}
+                                      >
+                                        {"★".repeat(Math.max(1, Math.min(5, item.jumlahBintang)))}
+                                      </span>
+                                      <span className="px-1.5 py-0.5 rounded-md bg-white/15 backdrop-blur-sm border border-white/20 text-[8.5px] sm:text-[9.5px] font-bold text-emerald-50 truncate max-w-full">
+                                        {kelasBadge}
                                       </span>
                                     </div>
-                                  )}
+                                    <p className="text-[10.5px] sm:text-xs font-extrabold leading-snug line-clamp-2 drop-shadow-sm">
+                                      {item.nama}
+                                    </p>
+                                    {item.catatan && (
+                                      <p className="text-[9px] sm:text-[10px] text-slate-200/90 leading-tight truncate">
+                                        {item.catatan}
+                                      </p>
+                                    )}
+                                  </div>
                                 </div>
                               );
                             })}

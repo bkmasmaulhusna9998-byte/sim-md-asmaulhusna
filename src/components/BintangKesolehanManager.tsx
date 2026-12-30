@@ -435,13 +435,13 @@ export default function BintangKesolehanManager({
                   </div>
                 </div>
 
-                {/* Daftar 3 Teratas */}
+                {/* Pratinjau 3 Batang Vertikal Full Foto (sama persis dengan Dashboard Umum) */}
                 {top3.length === 0 ? (
-                  <p className="text-xs text-slate-400 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                  <p className="text-xs text-slate-400 text-center py-6 bg-slate-50 rounded-xl border border-dashed border-slate-200">
                     Belum ada santri terpilih pada kriteria ini.
                   </p>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="grid grid-cols-3 gap-2">
                     {top3.map((item) => {
                       const fotoSrc = item.fotoUrl
                         ? item.fotoUrl.startsWith("data:image/")
@@ -451,40 +451,40 @@ export default function BintangKesolehanManager({
                       return (
                         <div
                           key={`${krit.id}-${item.santriId}-${item.peringkat}`}
-                          className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2.5"
+                          className={`relative h-[220px] sm:h-[250px] rounded-2xl overflow-hidden border-2 shadow-sm ${
+                            item.peringkat === 1
+                              ? "border-[#D4AF37]"
+                              : item.peringkat === 2
+                              ? "border-slate-300"
+                              : "border-amber-400/70"
+                          }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0 ${
+                          {fotoSrc ? (
+                            <img src={fotoSrc} alt={item.nama} className="absolute inset-0 w-full h-full object-cover object-top" />
+                          ) : (
+                            <div className="absolute inset-0 bg-gradient-to-b from-[#0F5132] to-[#082B1B] flex items-center justify-center pb-12">
+                              <div className="w-12 h-12 rounded-full bg-white/15 border border-[#D4AF37]/70 flex items-center justify-center text-base font-extrabold text-[#F3DC92]">
+                                {getSantriInitials(item.nama)}
+                              </div>
+                            </div>
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-b from-slate-950/50 via-transparent to-slate-950/95 pointer-events-none" />
+
+                          <div className="relative z-10 p-2 flex items-start justify-between gap-1">
+                            <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold shadow shrink-0 ${
                               item.peringkat === 1
                                 ? "bg-[#D4AF37] text-slate-950"
                                 : item.peringkat === 2
-                                ? "bg-slate-300 text-slate-900"
-                                : "bg-amber-200 text-amber-950"
+                                ? "bg-slate-200 text-slate-900"
+                                : "bg-amber-300 text-amber-950"
                             }`}>
                               {item.peringkat}
                             </span>
-                            {fotoSrc ? (
-                              <img src={fotoSrc} alt={item.nama} className="w-10 h-10 rounded-xl object-cover border border-slate-200 shrink-0" />
-                            ) : (
-                              <div className="w-10 h-10 rounded-xl bg-[#0F5132] text-[#F3DC92] flex items-center justify-center text-xs font-extrabold shrink-0">
-                                {getSantriInitials(item.nama)}
-                              </div>
-                            )}
-                            <div className="min-w-0">
-                              <p className="text-xs font-extrabold text-slate-900 truncate">{item.nama}</p>
-                              <p className="text-[10px] text-slate-500 truncate">
-                                Kelas {item.kelas}{item.subKelasLabel ? ` • ${item.subKelasLabel}` : ""}{item.catatan ? ` • ${item.catatan}` : ""}
-                              </p>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {item.labelNilai && (
-                              <span className="px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[#0F5132] text-[10px] font-extrabold">
-                                {item.labelNilai}
-                              </span>
-                            )}
-                            <label className="cursor-pointer px-2 py-1 rounded-lg bg-white border border-slate-200 hover:border-[#0F5132] text-[10px] font-bold text-slate-600" title="Upload/Ganti Foto Santri">
-                              {uploadingFotoId === item.santriId ? "..." : "📷"}
+                            <label
+                              className="cursor-pointer px-2 py-0.5 rounded-lg bg-slate-950/65 hover:bg-[#0F5132] border border-white/25 text-white text-[10px] font-bold backdrop-blur-sm"
+                              title="Upload / Ganti Foto Santri"
+                            >
+                              {uploadingFotoId === item.santriId ? "..." : "📷 Foto"}
                               <input
                                 type="file"
                                 accept="image/jpeg,image/png,image/webp"
@@ -496,6 +496,20 @@ export default function BintangKesolehanManager({
                                 }}
                               />
                             </label>
+                          </div>
+
+                          <div className="absolute inset-x-0 bottom-0 z-10 p-2 space-y-0.5 text-white">
+                            {item.labelNilai && (
+                              <span className="inline-block px-1.5 py-0.5 rounded-md bg-[#0F5132]/90 border border-[#D4AF37]/60 text-[#F3DC92] text-[9px] font-extrabold">
+                                {item.labelNilai}
+                              </span>
+                            )}
+                            <p className="text-[10.5px] font-extrabold leading-tight line-clamp-2 drop-shadow-sm">
+                              {item.nama}
+                            </p>
+                            <p className="text-[9px] text-slate-200/90 truncate">
+                              Kls {item.kelas}{item.subKelasLabel && item.subKelasLabel !== "Reguler" && item.subKelasLabel !== "Belum Diatur" ? ` • ${item.subKelasLabel}` : ""}
+                            </p>
                           </div>
                         </div>
                       );
