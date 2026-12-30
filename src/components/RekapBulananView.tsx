@@ -19,6 +19,7 @@ import {
   resolveInfaqRecordForMonth,
   shiftMonth,
 } from "@/lib/constants";
+import { formatSubKelasALabel, normalizeSubKelasA } from "@/lib/constants";
 
 type RekapSubTab = "ringkasan" | "presensi" | "capaian" | "infaq";
 type InfaqQuickFilter = "SEMUA" | "HARI_INI" | "LUNAS" | "BELUM";
@@ -137,7 +138,9 @@ export default function RekapBulananView({
       .filter((s: any) => {
         if (activeKelas !== "SEMUA" && s.kelas !== activeKelas) return false;
         if (activeKelas === "A" && subKelasA !== "SEMUA") {
-          return (s.subKelas || "A Kecil") === subKelasA;
+          const norm = normalizeSubKelasA(s.subKelas);
+          if (subKelasA === "BELUM") return norm === "";
+          return norm === subKelasA;
         }
         return true;
       })
@@ -438,7 +441,7 @@ export default function RekapBulananView({
       NIS: r.santri.nis,
       Nama_Santri: r.santri.nama,
       Kelas: r.santri.kelas,
-      Sub_Kelas: r.santri.subKelas || "-",
+      Sub_Kelas: r.santri.kelas === "A" ? formatSubKelasALabel(r.santri.subKelas) : (r.santri.subKelas || "-"),
       Wali: r.santri.namaOrtu,
       Masuk: r.cntM,
       Izin: r.cntI,
@@ -743,6 +746,7 @@ export default function RekapBulananView({
                 { value: "SEMUA", label: "Semua A" },
                 { value: "A Kecil", label: "A Kecil" },
                 { value: "A Besar", label: "A Besar" },
+                { value: "BELUM", label: "Belum Diatur" },
               ]}
               searchable={false}
               ariaLabel="Filter sub kelas A"
@@ -970,7 +974,7 @@ export default function RekapBulananView({
                       <td className="sticky left-0 z-10 bg-white px-2.5 py-2 text-center font-bold text-slate-500 border-r border-slate-100">{idx + 1}</td>
                       <td className="sticky left-10 z-10 bg-white px-3 py-2 border-r border-slate-100">
                         <p className="font-extrabold text-slate-900 truncate max-w-[180px]">{r.santri.nama}</p>
-                        <p className="text-[10px] text-slate-500 truncate">{r.santri.subKelas || "Reguler"} • {r.santri.namaOrtu}</p>
+                        <p className="text-[10px] text-slate-500 truncate">{r.santri.kelas === "A" ? formatSubKelasALabel(r.santri.subKelas) : (r.santri.subKelas || "Reguler")} • {r.santri.namaOrtu}</p>
                       </td>
                       <td className="px-2 py-2 text-center font-bold text-[#0F4C5C]">{r.santri.kelas}</td>
                       <td className="px-2 py-2 text-center font-bold text-emerald-700">{r.cntM}</td>

@@ -34,6 +34,7 @@ import {
   getDefaultTemaKelas,
   isWeakOrDefaultPassword,
   validateUsernameFormat,
+  normalizeSubKelasA,
 } from "@/lib/constants";
 
 function hashOrtuPassword(plain: string): string {
@@ -1234,7 +1235,8 @@ export async function POST(req: NextRequest) {
         const nama = String(r.nama || "").trim();
         if (!nama) { skipped++; continue; }
         const nis = String(r.nis || "").trim().toUpperCase() || `${kelas}-${String(inserted + existingSantri.length + 1).padStart(3, "0")}`;
-        const subKelas = String(r.subKelas || (kelas === "A" ? "A Kecil" : "Reguler")).trim();
+        const rawSubExcel = String(r.subKelas || "").trim();
+        const subKelas = kelas === "A" ? normalizeSubKelasA(rawSubExcel) : (rawSubExcel || "Reguler");
         const namaOrtu = String(r.namaOrtu || "").trim() || `Wali ${nama}`;
         const noWa = formatWaNumber(String(r.noWaOrtu || ""));
         const dup = existingSantri.find((s) => s.nis.trim().toUpperCase() === nis);
@@ -1242,7 +1244,7 @@ export async function POST(req: NextRequest) {
         if (dup) {
           await db.update(dataSantri).set({
             nama,
-            subKelas: subKelas || dup.subKelas,
+            subKelas: kelas === "A" ? (subKelas || normalizeSubKelasA(dup.subKelas)) : (subKelas || dup.subKelas),
             namaOrtu: r.namaOrtu ? String(r.namaOrtu).trim() : dup.namaOrtu,
             noWaOrtu: noWa || dup.noWaOrtu,
           }).where(eq(dataSantri.id, dup.id));
@@ -1306,7 +1308,7 @@ export async function POST(req: NextRequest) {
 
       const res = await db.insert(dataSantri).values({
         nis, nama, kelas,
-        subKelas: String(payload.subKelas || (kelas === "A" ? "A Kecil" : "Reguler")).trim(),
+        subKelas: kelas === "A" ? normalizeSubKelasA(String(payload.subKelas || "")) : String(payload.subKelas || "Reguler").trim(),
         namaOrtu: String(payload.namaOrtu || `Wali ${nama}`).trim(),
         noWaOrtu: formatWaNumber(String(payload.noWaOrtu || "")),
         statusInfaqBulanIni: "BELUM",
@@ -1354,7 +1356,12 @@ export async function POST(req: NextRequest) {
       await db.update(dataSantri).set({
         nis: payload.nis ? String(payload.nis).trim().toUpperCase() : curSantri.nis,
         nama: String(payload.nama || curSantri.nama).trim(),
-        subKelas: String(payload.subKelas ?? curSantri.subKelas).trim(),
+        subKelas:
+          curSantri.kelas === "A"
+            ? payload.subKelas !== undefined
+              ? normalizeSubKelasA(String(payload.subKelas || ""))
+              : normalizeSubKelasA(curSantri.subKelas)
+            : String(payload.subKelas ?? curSantri.subKelas).trim(),
         namaOrtu: String(payload.namaOrtu ?? curSantri.namaOrtu).trim(),
         noWaOrtu: formatWaNumber(String(payload.noWaOrtu ?? curSantri.noWaOrtu ?? "")),
         statusInfaqBulanIni: payload.statusInfaqBulanIni || curSantri.statusInfaqBulanIni,
@@ -1386,6 +1393,46 @@ export async function POST(req: NextRequest) {
         }
       }
       return NextResponse.json({ ok: true });
+    }
+
+    if (action === "SET_SUB_KELAS_A") {
+      const santriId = Number(payload.santriId);
+      const access = await verifyWaliKelasAccess(payload, "A");
+      if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
+      const rows = await db.select().from(dataSantri).where(eq(dataSantri.id, santriId)).limit(1);
+      if (rows.length === 0) return NextResponse.json({ ok: false, error: "Santri tidak ditemukan." }, { status: 404 });
+      if (String(rows[0].kelas || "").toUpperCase() !== "A") {
+        return NextResponse.json({ ok: false, error: "Pembagian A Kecil / A Besar hanya berlaku untuk Kelas A." }, { status: 400 });
+      }
+      const nextSub = normalizeSubKelasA(String(payload.subKelas || ""));
+      await db.update(dataSantri).set({ subKelas: nextSub }).where(eq(dataSantri.id, santriId));
+      return NextResponse.json({ ok: true, subKelas: nextSub });
+    }
+
+    if (action === "BULK_SET_SUB_KELAS_A") {
+      const access = await verifyWaliKelasAccess(payload, "A");
+      if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: 403 });
+      const ids: number[] = Array.isArray(payload.santriIds)
+        ? payload.santriIds.map((x: any) => Number(x)).filter((n: number) => Number.isInteger(n) && n > 0)
+        : [];
+      if (ids.length === 0) {
+        return NextResponse.json({ ok: false, error: "Pilih minimal 1 santri terlebih dahulu." }, { status: 400 });
+      }
+      const nextSub = normalizeSubKelasA(String(payload.subKelas || ""));
+      let updated = 0;
+      const kelasARows = await db.select({ id: dataSantri.id }).from(dataSantri).where(eq(dataSantri.kelas, "A"));
+      const validIds = new Set(kelasARows.map((r) => Number(r.id)));
+      for (const id of ids) {
+        if (!validIds.has(id)) continue;
+        await db.update(dataSantri).set({ subKelas: nextSub }).where(eq(dataSantri.id, id));
+        updated++;
+      }
+      return NextResponse.json({
+        ok: true,
+        updated,
+        subKelas: nextSub,
+        message: `${updated} santri Kelas A dipindahkan ke ${nextSub || "Belum Diatur"}.`,
+      });
     }
 
     if (action === "RESET_AKUN_ORTU") {

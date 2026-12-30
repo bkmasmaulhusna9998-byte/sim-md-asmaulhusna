@@ -11,7 +11,7 @@ import PosterCarousel from "@/components/PosterCarousel";
 import PendaftaranModal from "@/components/PendaftaranModal";
 import AktivasiOrtuModal from "@/components/AktivasiOrtuModal";
 import { ToastProvider, useToast } from "@/components/ToastSystem";
-import { DAFTAR_MENU_INTERNAL, HARI_MINGGUAN, formatRupiah, parseQuranList, getDesainJadwalPreset } from "@/lib/constants";
+import { DAFTAR_MENU_INTERNAL, HARI_MINGGUAN, formatRupiah, parseQuranList, getDesainJadwalPreset, normalizeSubKelasA, formatSubKelasALabel } from "@/lib/constants";
 import JadwalPosterModal from "@/components/JadwalPosterModal";
 import RoundedSelect from "@/components/RoundedSelect";
 import { normalizeDriveImageUrl } from "@/lib/drive";
@@ -139,7 +139,7 @@ function SimAppContent() {
   const sakitOrtu = capaianOrtu.filter((c: any) => c.statusHadir === "Sakit").length;
   const alpaOrtu = capaianOrtu.filter((c: any) => c.statusHadir === "Tanpa Keterangan").length;
   const dokKelasOrtu = santriOrtu ? (data.dok || []).filter((d: any) => d.kelas === santriOrtu.kelas) : [];
-  const targetSubOrtu = santriOrtu ? (santriOrtu.kelas === "A" ? (santriOrtu.subKelas || "A Kecil") : "UMUM") : "UMUM";
+  const targetSubOrtu = santriOrtu ? (santriOrtu.kelas === "A" ? (normalizeSubKelasA(santriOrtu.subKelas) || "A Kecil") : "UMUM") : "UMUM";
   const jadwalSlotsOrtu = santriOrtu
     ? (data.jadwal || []).filter(
         (j: any) =>
@@ -435,7 +435,7 @@ function SimAppContent() {
                   </div>
                   <div>
                     <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-widest text-[#E6C768]">
-                      Portal Wali Santri • Kelas {santriOrtu.kelas} ({santriOrtu.subKelas || "Reguler"})
+                      Portal Wali Santri • Kelas {santriOrtu.kelas} ({santriOrtu.kelas === "A" ? formatSubKelasALabel(santriOrtu.subKelas) : (santriOrtu.subKelas || "Reguler")})
                     </p>
                     <h2 className="text-lg sm:text-xl font-extrabold">{santriOrtu.nama}</h2>
                     <p className="text-xs text-emerald-100">

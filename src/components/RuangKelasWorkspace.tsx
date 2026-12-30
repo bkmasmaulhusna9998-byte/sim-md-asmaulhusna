@@ -19,12 +19,16 @@ import {
   getTodayWib,
   parseQuranList,
   resolveInfaqRecordForMonth,
+  SUB_KELAS_A_OPTIONS,
+  normalizeSubKelasA,
+  formatSubKelasALabel,
 } from "@/lib/constants";
 import { useToast } from "@/components/ToastSystem";
 import RoundedSelect from "@/components/RoundedSelect";
 import RekapBulananView from "@/components/RekapBulananView";
 import InfaqDetailModal, { InfaqEditTarget } from "@/components/InfaqDetailModal";
 import JadwalKelasSection from "@/components/JadwalKelasSection";
+import PembagianKelasAPanel from "@/components/PembagianKelasAPanel";
 
 const PILIHAN_BARIS_IQRA = [
   "FULL 1 Halaman",
@@ -255,8 +259,15 @@ export default function RuangKelasWorkspace({
     kelas === "A" ? data?.sim?.latarKelasA : kelas === "B" ? data?.sim?.latarKelasB : data?.sim?.latarKelasC;
 
   const allSantriKelas = (data?.santri || []).filter((s: any) => s.kelas === kelas);
+  const countAKecil = kelas === "A" ? allSantriKelas.filter((s: any) => normalizeSubKelasA(s.subKelas) === "A Kecil").length : 0;
+  const countABesar = kelas === "A" ? allSantriKelas.filter((s: any) => normalizeSubKelasA(s.subKelas) === "A Besar").length : 0;
+  const countABelum = kelas === "A" ? allSantriKelas.filter((s: any) => normalizeSubKelasA(s.subKelas) === "").length : 0;
   const santriKelas = allSantriKelas.filter((s: any) => {
-    if (kelas === "A" && filterSubA !== "SEMUA") return (s.subKelas || "A Kecil") === filterSubA;
+    if (kelas === "A" && filterSubA !== "SEMUA") {
+      const norm = normalizeSubKelasA(s.subKelas);
+      if (filterSubA === "BELUM") return norm === "";
+      return norm === filterSubA;
+    }
     return true;
   });
 
@@ -653,7 +664,7 @@ export default function RuangKelasWorkspace({
   const downloadTemplateExcel = () => {
     const ws = XLSX.utils.json_to_sheet([
       {
-        NIS: `${kelas}-001`, Nama_Santri: "Nama Santri", Sub_Kelas: kelas === "A" ? "A Kecil" : "Reguler",
+        NIS: `${kelas}-001`, Nama_Santri: "Nama Santri", Sub_Kelas: kelas === "A" ? "A Kecil / A Besar (boleh kosong)" : "Reguler",
         Nama_Orangtua: "", No_WA_Ortu: "", Username_Ortu: "", Password_Ortu: "",
       },
     ]);
@@ -670,7 +681,7 @@ export default function RuangKelasWorkspace({
       return {
         NIS: s.nis || "",
         Nama_Santri: s.nama || "",
-        Sub_Kelas: s.subKelas || "",
+        Sub_Kelas: kelas === "A" ? formatSubKelasALabel(s.subKelas) : (s.subKelas || ""),
         Nama_Orangtua: s.namaOrtu || "",
         No_WA_Ortu: s.noWaOrtu || "",
         Username_Ortu: akun?.username || "",
@@ -696,7 +707,7 @@ export default function RuangKelasWorkspace({
       const rows = json.map((r) => ({
         nis: String(r.NIS || r.nis || "").trim(),
         nama: String(r.Nama_Santri || r.Nama || r.nama || "").trim(),
-        subKelas: String(r.Sub_Kelas || r.sub_kelas || (kelas === "A" ? "A Kecil" : "Reguler")).trim(),
+        subKelas: kelas === "A" ? String(r.Sub_Kelas || r.sub_kelas || "").trim() : String(r.Sub_Kelas || r.sub_kelas || "Reguler").trim(),
         namaOrtu: String(r.Nama_Orangtua || r.Orangtua || r.nama_ortu || "").trim(),
         noWaOrtu: String(r.No_WA_Ortu || r.no_wa_ortu || "").trim(),
         usernameOrtu: String(r.Username_Ortu || r.username_ortu || "").trim(),
@@ -733,7 +744,7 @@ export default function RuangKelasWorkspace({
       const rows = json.map((r) => ({
         nis: String(r.NIS || r.nis || "").trim(),
         nama: String(r.Nama_Santri || r.Nama || r.nama || "").trim(),
-        subKelas: String(r.Sub_Kelas || (kelas === "A" ? "A Kecil" : "Reguler")).trim(),
+        subKelas: kelas === "A" ? String(r.Sub_Kelas || "").trim() : String(r.Sub_Kelas || "Reguler").trim(),
         namaOrtu: String(r.Nama_Orangtua || r.Orangtua || "").trim(),
         noWaOrtu: String(r.No_WA_Ortu || "").trim(),
         usernameOrtu: String(r.Username_Ortu || "").trim(),
@@ -812,6 +823,24 @@ export default function RuangKelasWorkspace({
     }
   };
 
+  const handleQuickSubKelasA = async (s: any, target: "A Kecil" | "A Besar" | "") => {
+    const res = await fetch("/api/sim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "SET_SUB_KELAS_A",
+        payload: { santriId: s.id, subKelas: target, actorStaffId: Number(staffUser?.id || 0) },
+      }),
+    });
+    const json = await res.json();
+    if (json.ok) {
+      onRefresh();
+      notify(`${s.nama} → ${target || "Belum Diatur"}.`, "success");
+    } else {
+      notify(json.error || "Gagal mengubah sub-kelas.", "error");
+    }
+  };
+
   const handleResetOrtuKelas = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetOrtuTarget) return;
@@ -886,12 +915,13 @@ export default function RuangKelasWorkspace({
     ...(isKelasB ? [{ id: "klasemen", label: "Klasemen Point" }] : []),
     { id: "jadwal", label: "Atur Jadwal" },
     { id: "santri", label: "Data Santri" },
+    ...(kelas === "A" ? [{ id: "pembagian_a", label: countABelum > 0 ? `Bagi A Kecil/Besar (${countABelum})` : "Bagi A Kecil/Besar" }] : []),
     { id: "infaq", label: "Atur Infaq" },
     { id: "rekap", label: "Rekap Bulanan" },
     { id: "dokumentasi", label: "Dokumentasi" },
   ];
 
-  const jadwalUtamaHariIni = getJadwalSantri(kelas === "A" ? (filterSubA === "SEMUA" ? "A Kecil" : filterSubA) : "UMUM");
+  const jadwalUtamaHariIni = getJadwalSantri(kelas === "A" ? (filterSubA === "A Besar" ? "A Besar" : "A Kecil") : "UMUM");
   const dokKelas = (data?.dok || []).filter((d: any) => d.kelas === kelas);
 
   return (
@@ -950,16 +980,23 @@ export default function RuangKelasWorkspace({
               </div>
               {kelas === "A" && (
                 <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  {["SEMUA", "A Kecil", "A Besar"].map((sub) => (
+                  {[
+                    { id: "SEMUA", label: `Semua A (${allSantriKelas.length})` },
+                    { id: "A Kecil", label: `A Kecil (${countAKecil})` },
+                    { id: "A Besar", label: `A Besar (${countABesar})` },
+                    ...(countABelum > 0 ? [{ id: "BELUM", label: `Belum Diatur (${countABelum})` }] : []),
+                  ].map((sub) => (
                     <button
-                      key={sub}
+                      key={sub.id}
                       type="button"
-                      onClick={() => setFilterSubA(sub)}
+                      onClick={() => setFilterSubA(sub.id)}
                       className={`px-3 py-1 text-[11px] font-bold rounded-full border transition ${
-                        filterSubA === sub ? "bg-[#0F4C5C] text-white border-[#0F4C5C]" : "bg-slate-50 text-slate-600 border-slate-200"
+                        filterSubA === sub.id
+                          ? sub.id === "BELUM" ? "bg-amber-600 text-white border-amber-600" : "bg-[#0F4C5C] text-white border-[#0F4C5C]"
+                          : sub.id === "BELUM" ? "bg-amber-50 text-amber-800 border-amber-200" : "bg-slate-50 text-slate-600 border-slate-200"
                       }`}
                     >
-                      {sub === "SEMUA" ? "Semua A" : sub}
+                      {sub.label}
                     </button>
                   ))}
                 </div>
@@ -1030,11 +1067,20 @@ export default function RuangKelasWorkspace({
                             {idx + 1}
                           </span>
                           <span className="text-sm sm:text-[15px] font-extrabold text-slate-900 truncate">{s.nama}</span>
-                          {kelas === "A" && s.subKelas && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-[#0F5132] border border-emerald-200">
-                              {s.subKelas}
-                            </span>
-                          )}
+                          {kelas === "A" && (() => {
+                            const normA = normalizeSubKelasA(s.subKelas);
+                            return (
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                normA === "A Kecil"
+                                  ? "bg-emerald-50 text-[#0F5132] border-emerald-200"
+                                  : normA === "A Besar"
+                                  ? "bg-sky-50 text-[#0F4C5C] border-sky-200"
+                                  : "bg-amber-50 text-amber-800 border-amber-200"
+                              }`}>
+                                {normA || "Belum Diatur"}
+                              </span>
+                            );
+                          })()}
                           {isKelasB && (
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
                               {s.totalPoin || 0} pts
@@ -1562,18 +1608,32 @@ export default function RuangKelasWorkspace({
               />
               {kelas === "A" && (
                 <div className="flex flex-wrap gap-1.5">
-                  {["SEMUA", "A Kecil", "A Besar"].map((sub) => (
+                  {[
+                    { id: "SEMUA", label: `Semua (${allSantriKelas.length})` },
+                    { id: "A Kecil", label: `A Kecil (${countAKecil})` },
+                    { id: "A Besar", label: `A Besar (${countABesar})` },
+                    ...(countABelum > 0 ? [{ id: "BELUM", label: `Belum Diatur (${countABelum})` }] : []),
+                  ].map((sub) => (
                     <button
-                      key={sub}
+                      key={sub.id}
                       type="button"
-                      onClick={() => setFilterSubA(sub)}
+                      onClick={() => setFilterSubA(sub.id)}
                       className={`px-3 py-1.5 rounded-full text-[11px] font-bold border ${
-                        filterSubA === sub ? "bg-[#0F5132] text-white border-[#0F5132]" : "bg-slate-50 text-slate-600 border-slate-200"
+                        filterSubA === sub.id
+                          ? sub.id === "BELUM" ? "bg-amber-600 text-white border-amber-600" : "bg-[#0F5132] text-white border-[#0F5132]"
+                          : sub.id === "BELUM" ? "bg-amber-50 text-amber-800 border-amber-200" : "bg-slate-50 text-slate-600 border-slate-200"
                       }`}
                     >
-                      {sub}
+                      {sub.label}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => setSubMenu("pembagian_a")}
+                    className="px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-[#0F4C5C] text-white hover:opacity-90"
+                  >
+                    ⇄ Atur Massal
+                  </button>
                 </div>
               )}
             </div>
@@ -1602,7 +1662,33 @@ export default function RuangKelasWorkspace({
                       <div className="min-w-0">
                         <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600">{s.nis}</span>
                         <h4 className="text-sm font-extrabold text-slate-900 mt-1 truncate">{s.nama}</h4>
-                        <p className="text-[11px] text-slate-500">{s.subKelas} • Wali: {s.namaOrtu}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {kelas === "A" ? formatSubKelasALabel(s.subKelas) : s.subKelas} • Wali: {s.namaOrtu}
+                        </p>
+                        {kelas === "A" && (() => {
+                          const normA = normalizeSubKelasA(s.subKelas);
+                          return (
+                            <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                              {(["A Kecil", "A Besar"] as const).map((opt) => (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  onClick={() => handleQuickSubKelasA(s, normA === opt ? "" : opt)}
+                                  className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold border transition ${
+                                    normA === opt
+                                      ? opt === "A Kecil"
+                                        ? "bg-[#0F5132] text-white border-[#0F5132]"
+                                        : "bg-[#0F4C5C] text-white border-[#0F4C5C]"
+                                      : "bg-slate-50 text-slate-500 border-slate-200 hover:border-slate-400"
+                                  }`}
+                                  title={normA === opt ? `Klik untuk kosongkan dari ${opt}` : `Masukkan ke ${opt}`}
+                                >
+                                  {normA === opt ? `✓ ${opt}` : opt}
+                                </button>
+                              ))}
+                            </div>
+                          );
+                        })()}
                       </div>
                       <button
                         type="button"
@@ -1631,7 +1717,7 @@ export default function RuangKelasWorkspace({
                         onClick={() =>
                           setSantriFormModal({
                             santriId: s.id, nis: s.nis || "", nama: s.nama || "",
-                            subKelas: s.subKelas || (kelas === "A" ? "A Kecil" : "Reguler"),
+                            subKelas: kelas === "A" ? normalizeSubKelasA(s.subKelas) : (s.subKelas || "Reguler"),
                             namaOrtu: s.namaOrtu || "", noWaOrtu: s.noWaOrtu || "",
                             username: akun?.username || "", password: "", statusInfaqBulanIni: s.statusInfaqBulanIni || "BELUM",
                           })
@@ -1676,7 +1762,18 @@ export default function RuangKelasWorkspace({
                   </div>
                   <div>
                     <label className="text-[11px] font-bold text-slate-600">Sub-Kelas</label>
-                    <input type="text" placeholder={kelas === "A" ? "A Kecil / A Besar" : "Reguler"} value={santriFormModal.subKelas} onChange={(e) => setSantriFormModal({ ...santriFormModal, subKelas: e.target.value })} className="app-input w-full px-3 py-2 text-xs border border-slate-200 rounded-xl" />
+                    {kelas === "A" ? (
+                      <RoundedSelect
+                        size="sm"
+                        value={normalizeSubKelasA(santriFormModal.subKelas)}
+                        onChange={(val) => setSantriFormModal({ ...santriFormModal, subKelas: val })}
+                        options={[...SUB_KELAS_A_OPTIONS]}
+                        searchable={false}
+                        ariaLabel="Pilih sub kelas A"
+                      />
+                    ) : (
+                      <input type="text" placeholder="Reguler" value={santriFormModal.subKelas} onChange={(e) => setSantriFormModal({ ...santriFormModal, subKelas: e.target.value })} className="app-input w-full px-3 py-2 text-xs border border-slate-200 rounded-xl" />
+                    )}
                   </div>
                   <div className="sm:col-span-2">
                     <label className="text-[11px] font-bold text-slate-600">Nama Lengkap Santri *</label>
@@ -1745,6 +1842,11 @@ export default function RuangKelasWorkspace({
             </div>
           )}
         </div>
+      )}
+
+      {/* KHUSUS KELAS A: ATUR PEMBAGIAN SANTRI A KECIL & A BESAR */}
+      {kelas === "A" && subMenu === "pembagian_a" && (
+        <PembagianKelasAPanel data={data} staffUser={staffUser} onRefresh={onRefresh} />
       )}
 
       {/* ATUR INFAQ PER KELAS (A / B / C) */}

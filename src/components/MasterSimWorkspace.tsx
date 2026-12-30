@@ -1,11 +1,12 @@
 "use client";
 import React, { useState } from "react";
 import * as XLSX from "xlsx";
-import { DAFTAR_FONT, PILIHAN_BENTUK, TEMA_LATAR_KELAS, DAFTAR_MENU_INTERNAL } from "@/lib/constants";
+import { DAFTAR_FONT, PILIHAN_BENTUK, TEMA_LATAR_KELAS, DAFTAR_MENU_INTERNAL, SUB_KELAS_A_OPTIONS, normalizeSubKelasA, formatSubKelasALabel } from "@/lib/constants";
 import { useToast } from "@/components/ToastSystem";
 import LogoMadrasah from "@/components/LogoMadrasah";
 import RoundedSelect from "@/components/RoundedSelect";
 import JadwalKelasSection from "@/components/JadwalKelasSection";
+import PembagianKelasAPanel from "@/components/PembagianKelasAPanel";
 
 export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onRefresh: () => void }) {
   const { notify, askConfirm } = useToast();
@@ -37,6 +38,8 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
   const [targetUploadKelas, setTargetUploadKelas] = useState<"A" | "B" | "C">("A");
   const [filterViewKelas, setFilterViewKelas] = useState<"A" | "B" | "C">("A");
   const [cariSantri, setCariSantri] = useState("");
+  const [filterSubKelasAMaster, setFilterSubKelasAMaster] = useState<"SEMUA" | "A Kecil" | "A Besar" | "BELUM">("SEMUA");
+  const [showBagiAModal, setShowBagiAModal] = useState(false);
 
   const jumlahPerKelas = {
     A: (data?.santri || []).filter((s: any) => s.kelas === "A").length,
@@ -101,7 +104,7 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
       const rows = json.map((r) => ({
         nis: String(r.NIS || r.nis || "").trim(),
         nama: String(r.Nama_Santri || r.Nama || r.nama || "").trim(),
-        subKelas: String(r.Sub_Kelas || r.sub_kelas || (targetUploadKelas === "A" ? "A Kecil" : "Reguler")).trim(),
+        subKelas: targetUploadKelas === "A" ? String(r.Sub_Kelas || r.sub_kelas || "").trim() : String(r.Sub_Kelas || r.sub_kelas || "Reguler").trim(),
         namaOrtu: String(r.Nama_Orangtua || r.Orangtua || "").trim(),
         noWaOrtu: String(r.No_WA_Ortu || r.no_wa_ortu || "").trim(),
         usernameOrtu: String(r.Username_Ortu || r.username_ortu || "").trim(),
@@ -136,7 +139,7 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
       const rows = json.map((r) => ({
         nis: String(r.NIS || r.nis || "").trim(),
         nama: String(r.Nama_Santri || r.Nama || r.nama || "").trim(),
-        subKelas: String(r.Sub_Kelas || (targetUploadKelas === "A" ? "A Kecil" : "Reguler")).trim(),
+        subKelas: targetUploadKelas === "A" ? String(r.Sub_Kelas || "").trim() : String(r.Sub_Kelas || "Reguler").trim(),
         namaOrtu: String(r.Nama_Orangtua || r.Orangtua || "").trim(),
         noWaOrtu: String(r.No_WA_Ortu || "").trim(),
         usernameOrtu: String(r.Username_Ortu || "").trim(),
@@ -182,12 +185,36 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
 
   const santriFiltered = (data?.santri || []).filter((s: any) => {
     if (s.kelas !== filterViewKelas) return false;
+    if (filterViewKelas === "A" && filterSubKelasAMaster !== "SEMUA") {
+      const norm = normalizeSubKelasA(s.subKelas);
+      if (filterSubKelasAMaster === "BELUM" && norm !== "") return false;
+      if (filterSubKelasAMaster !== "BELUM" && norm !== filterSubKelasAMaster) return false;
+    }
     if (cariSantri.trim()) {
       const q = cariSantri.toLowerCase();
       return s.nama.toLowerCase().includes(q) || (s.namaOrtu || "").toLowerCase().includes(q) || (s.nis || "").toLowerCase().includes(q);
     }
     return true;
   });
+
+  const countAKecilMaster = (data?.santri || []).filter((s: any) => s.kelas === "A" && normalizeSubKelasA(s.subKelas) === "A Kecil").length;
+  const countABesarMaster = (data?.santri || []).filter((s: any) => s.kelas === "A" && normalizeSubKelasA(s.subKelas) === "A Besar").length;
+  const countABelumMaster = (data?.santri || []).filter((s: any) => s.kelas === "A" && normalizeSubKelasA(s.subKelas) === "").length;
+
+  const setQuickSubAMaster = async (s: any, target: "A Kecil" | "A Besar" | "") => {
+    const res = await fetch("/api/sim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "SET_SUB_KELAS_A", payload: { santriId: s.id, subKelas: target } }),
+    });
+    const json = await res.json();
+    if (json.ok) {
+      onRefresh();
+      notify(`${s.nama} → ${target || "Belum Diatur"}.`, "success");
+    } else {
+      notify(json.error || "Gagal mengubah sub-kelas.", "error");
+    }
+  };
 
   const hapusSantri = async (s: any) => {
     const ok = await askConfirm({
@@ -439,6 +466,39 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
               />
             </div>
 
+            {filterViewKelas === "A" && (
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-2xl bg-emerald-50/60 border border-emerald-200">
+                <div className="flex flex-wrap gap-1.5">
+                  {([
+                    { id: "SEMUA", label: `Semua A (${jumlahPerKelas.A})` },
+                    { id: "A Kecil", label: `A Kecil (${countAKecilMaster})` },
+                    { id: "A Besar", label: `A Besar (${countABesarMaster})` },
+                    { id: "BELUM", label: `Belum Diatur (${countABelumMaster})` },
+                  ] as const).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setFilterSubKelasAMaster(f.id)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
+                        filterSubKelasAMaster === f.id
+                          ? f.id === "BELUM" ? "bg-amber-600 text-white border-amber-600" : "bg-[#0F5132] text-white border-[#0F5132]"
+                          : f.id === "BELUM" ? "bg-amber-50 text-amber-800 border-amber-200" : "bg-white text-slate-600 border-slate-200"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowBagiAModal(true)}
+                  className="px-3 py-1.5 rounded-xl bg-[#0F4C5C] text-white text-[11px] font-extrabold hover:opacity-90"
+                >
+                  ⇄ Atur Massal A Kecil / Besar
+                </button>
+              </div>
+            )}
+
             {santriFiltered.length === 0 ? (
               <p className="text-xs text-slate-500 text-center py-6">
                 {cariSantri.trim()
@@ -455,7 +515,32 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <h4 className="text-sm font-extrabold text-slate-900 truncate">{s.nama}</h4>
-                          <p className="text-[11px] text-slate-500">{s.nis} • {s.subKelas} • Wali: {s.namaOrtu}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {s.nis} • {s.kelas === "A" ? formatSubKelasALabel(s.subKelas) : s.subKelas} • Wali: {s.namaOrtu}
+                          </p>
+                          {s.kelas === "A" && (() => {
+                            const normA = normalizeSubKelasA(s.subKelas);
+                            return (
+                              <div className="flex flex-wrap gap-1 mt-1.5">
+                                {(["A Kecil", "A Besar"] as const).map((opt) => (
+                                  <button
+                                    key={opt}
+                                    type="button"
+                                    onClick={() => setQuickSubAMaster(s, normA === opt ? "" : opt)}
+                                    className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold border transition ${
+                                      normA === opt
+                                        ? opt === "A Kecil"
+                                          ? "bg-[#0F5132] text-white border-[#0F5132]"
+                                          : "bg-[#0F4C5C] text-white border-[#0F4C5C]"
+                                        : "bg-white text-slate-500 border-slate-200 hover:border-slate-400"
+                                    }`}
+                                  >
+                                    {normA === opt ? `✓ ${opt}` : opt}
+                                  </button>
+                                ))}
+                              </div>
+                            );
+                          })()}
                         </div>
                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${lunas ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
                           {lunas ? "LUNAS" : "BELUM"}
@@ -480,7 +565,7 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
                         <button
                           type="button"
                           onClick={() => setEditSantriModal({
-                            santriId: s.id, nama: s.nama, subKelas: s.subKelas, namaOrtu: s.namaOrtu,
+                            santriId: s.id, kelas: s.kelas, nama: s.nama, subKelas: s.kelas === "A" ? normalizeSubKelasA(s.subKelas) : s.subKelas, namaOrtu: s.namaOrtu,
                             noWaOrtu: s.noWaOrtu || "", statusInfaqBulanIni: s.statusInfaqBulanIni,
                             username: ortu?.username || "", password: "",
                           })}
@@ -530,6 +615,18 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
                 <h4 className="font-extrabold text-base text-[#0F4C5C]">Edit: {editSantriModal.nama}</h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input required type="text" value={editSantriModal.nama} onChange={(e) => setEditSantriModal({ ...editSantriModal, nama: e.target.value })} placeholder="Nama Santri" className="app-input px-3 py-2.5 text-xs border border-slate-200 rounded-xl" />
+                  {editSantriModal.kelas === "A" ? (
+                    <RoundedSelect
+                      size="sm"
+                      value={normalizeSubKelasA(editSantriModal.subKelas)}
+                      onChange={(val) => setEditSantriModal({ ...editSantriModal, subKelas: val })}
+                      options={[...SUB_KELAS_A_OPTIONS]}
+                      searchable={false}
+                      ariaLabel="Pilih sub kelas A"
+                    />
+                  ) : (
+                    <input type="text" value={editSantriModal.subKelas} onChange={(e) => setEditSantriModal({ ...editSantriModal, subKelas: e.target.value })} placeholder="Sub-Kelas" className="app-input px-3 py-2.5 text-xs border border-slate-200 rounded-xl" />
+                  )}
                   <input type="text" value={editSantriModal.namaOrtu} onChange={(e) => setEditSantriModal({ ...editSantriModal, namaOrtu: e.target.value })} placeholder="Nama Orangtua" className="app-input px-3 py-2.5 text-xs border border-slate-200 rounded-xl" />
                   <input type="text" value={editSantriModal.noWaOrtu} onChange={(e) => setEditSantriModal({ ...editSantriModal, noWaOrtu: e.target.value })} placeholder="No. WA Ortu (08xx)" className="app-input px-3 py-2.5 text-xs border border-slate-200 rounded-xl" />
                   <RoundedSelect
@@ -675,6 +772,20 @@ export default function MasterSimWorkspace({ data, onRefresh }: { data: any; onR
 
       {subMenu === "jadwal" && (
         <JadwalKelasSection mode="admin" kelasAwal={filterViewKelas} data={data} onRefresh={onRefresh} />
+      )}
+
+      {showBagiAModal && (
+        <div className="fixed inset-0 z-[94] bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-2 sm:p-4 animate-soft-fade">
+          <div className="bg-slate-50 w-full max-w-5xl max-h-[92vh] rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col animate-modal-pop">
+            <div className="px-5 py-3.5 bg-gradient-to-r from-[#0F5132] to-[#0F4C5C] text-white flex items-center justify-between">
+              <h4 className="font-extrabold text-sm sm:text-base">Pembagian Massal Kelas A Kecil &amp; A Besar</h4>
+              <button type="button" onClick={() => setShowBagiAModal(false)} className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 font-bold">✕</button>
+            </div>
+            <div className="p-4 sm:p-5 overflow-y-auto">
+              <PembagianKelasAPanel data={data} onRefresh={onRefresh} />
+            </div>
+          </div>
+        </div>
       )}
 
       {resetOrtuTarget && (

@@ -579,3 +579,31 @@ export function isWeakOrDefaultPassword(pass: string, extraBlocked: string[] = [
   }
   return false;
 }
+// ===================== v3.7: PEMBAGIAN KHUSUS KELAS A KECIL & A BESAR =====================
+
+export const SUB_KELAS_A_OPTIONS = [
+  { value: "A Kecil", label: "A Kecil" },
+  { value: "A Besar", label: "A Besar" },
+  { value: "", label: "Belum Diatur" },
+] as const;
+
+/**
+ * Menormalkan nilai subKelas khusus Kelas A menjadi "A Kecil", "A Besar", atau "" (Belum Diatur).
+ * Nilai impor lama seperti "Kelas A", "Reguler", atau kosong dianggap "" agar guru jelas mana yang belum dipilih.
+ */
+export function normalizeSubKelasA(raw?: string | null): "A Kecil" | "A Besar" | "" {
+  const s = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!s) return "";
+  if (s === "a kecil" || s === "kecil" || s === "a-kecil" || s === "akecil" || s === "kelas a kecil") {
+    return "A Kecil";
+  }
+  if (s === "a besar" || s === "besar" || s === "a-besar" || s === "abesar" || s === "kelas a besar") {
+    return "A Besar";
+  }
+  return "";
+}
+
+export function formatSubKelasALabel(raw?: string | null): string {
+  const norm = normalizeSubKelasA(raw);
+  return norm || "Belum Diatur";
+}
