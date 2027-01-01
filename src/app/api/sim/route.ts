@@ -1195,6 +1195,45 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, kelas, bulan, statusInfaqBulanIni: statusBaru, updatedCount });
     }
 
+    if (action === "SYNC_LEGACY_INFAQ_DATE") {
+      const bulan = String(payload.bulan || currentMonthWib).trim() || currentMonthWib;
+      const tanggalBayar = String(payload.tanggalBayar || todayStr).trim() || todayStr;
+      const kelasFilter = String(payload.kelas || "").trim().toUpperCase();
+      const ids: number[] = Array.isArray(payload.santriIds)
+        ? payload.santriIds.map((x: any) => Number(x)).filter((n: number) => Number.isInteger(n) && n > 0)
+        : [];
+      const staffAll = await db.select().from(akunStaff);
+      const allSantriRows = await db.select().from(dataSantri);
+      const targets = allSantriRows.filter((s) => {
+        if (ids.length > 0) return ids.includes(Number(s.id));
+        if (kelasFilter && kelasFilter !== "SEMUA" && s.kelas !== kelasFilter) return false;
+        return s.statusInfaqBulanIni === "LUNAS" && !s.tanggalBayarInfaq;
+      });
+      let updatedCount = 0;
+      for (const s of targets) {
+        const wali = staffAll.find((st) => st.waliKelas === s.kelas);
+        const defNom = Number(s.nominalBayarInfaq || wali?.nominalInfaq || 50000);
+        await upsertInfaqLog({
+          santriId: s.id,
+          kelas: s.kelas,
+          bulan,
+          status: "LUNAS",
+          tanggalBayar,
+          nominal: defNom,
+          metode: s.metodeInfaq || "Tunai",
+          catatan: s.catatanInfaq || "",
+          updatedBy: payload.updatedBy || wali?.nama || "Admin / Wali Kelas",
+        });
+        updatedCount++;
+      }
+      return NextResponse.json({
+        ok: true,
+        updatedCount,
+        tanggalBayar,
+        message: `${updatedCount} data lunas lama berhasil dilengkapi tanggal bayar (${tanggalBayar}).`,
+      });
+    }
+
     if (action === "KIRIM_ALERT_INFAQ_WA") {
       const cfg = (await db.select().from(pengaturanBotWa).limit(1))[0];
       const allStaff = await db.select().from(akunStaff);
@@ -1407,6 +1446,7 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      const nextInfaqStatus = payload.statusInfaqBulanIni || curSantri.statusInfaqBulanIni;
       await db.update(dataSantri).set({
         nis: payload.nis ? String(payload.nis).trim().toUpperCase() : curSantri.nis,
         nama: String(payload.nama || curSantri.nama).trim(),
@@ -1419,8 +1459,25 @@ export async function POST(req: NextRequest) {
         namaOrtu: String(payload.namaOrtu ?? curSantri.namaOrtu).trim(),
         noWaOrtu: formatWaNumber(String(payload.noWaOrtu ?? curSantri.noWaOrtu ?? "")),
         fotoUrl: payload.fotoUrl !== undefined ? String(payload.fotoUrl || "").trim() : curSantri.fotoUrl,
-        statusInfaqBulanIni: payload.statusInfaqBulanIni || curSantri.statusInfaqBulanIni,
+        statusInfaqBulanIni: nextInfaqStatus,
       }).where(eq(dataSantri.id, santriId));
+
+      if (payload.statusInfaqBulanIni && payload.statusInfaqBulanIni !== curSantri.statusInfaqBulanIni) {
+        const staffAll = await db.select().from(akunStaff);
+        const wali = staffAll.find((st) => st.waliKelas === curSantri.kelas);
+        const defNom = Number(wali?.nominalInfaq || 50000);
+        await upsertInfaqLog({
+          santriId: curSantri.id,
+          kelas: curSantri.kelas,
+          bulan: currentMonthWib,
+          status: nextInfaqStatus === "LUNAS" ? "LUNAS" : "BELUM",
+          tanggalBayar: nextInfaqStatus === "LUNAS" ? todayStr : "",
+          nominal: nextInfaqStatus === "LUNAS" ? defNom : 0,
+          metode: nextInfaqStatus === "LUNAS" ? "Tunai" : "",
+          catatan: curSantri.catatanInfaq || "",
+          updatedBy: payload.updatedBy || wali?.nama || "Admin / Wali Kelas",
+        });
+      }
 
       if (newUname || newPass) {
         if (akunRows.length > 0) {

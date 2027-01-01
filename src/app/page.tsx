@@ -11,7 +11,7 @@ import PosterCarousel from "@/components/PosterCarousel";
 import PendaftaranModal from "@/components/PendaftaranModal";
 import AktivasiOrtuModal from "@/components/AktivasiOrtuModal";
 import { ToastProvider, useToast } from "@/components/ToastSystem";
-import { DAFTAR_MENU_INTERNAL, HARI_MINGGUAN, formatRupiah, parseQuranList, getDesainJadwalPreset, normalizeSubKelasA, formatSubKelasALabel } from "@/lib/constants";
+import { DAFTAR_MENU_INTERNAL, HARI_MINGGUAN, formatRupiah, parseQuranList, getDesainJadwalPreset, normalizeSubKelasA, formatSubKelasALabel, formatBulanIndo, formatTanggalIndo, getCurrentMonthWib, getPreviousMonths, resolveInfaqRecordForMonth } from "@/lib/constants";
 import JadwalPosterModal from "@/components/JadwalPosterModal";
 import BintangKesolehanShowcase from "@/components/BintangKesolehanShowcase";
 import RoundedSelect from "@/components/RoundedSelect";
@@ -728,18 +728,71 @@ function SimAppContent() {
               {/* SUB-MENU 4: INFAQ (Syahriah + QRIS Kelas + QRIS Masjid + PHBI) */}
               {tabOrtu === "infaq" && (
                 <div className="space-y-4">
-                  <div className={`p-4 sm:p-5 ${radius} border shadow-sm ${
-                    santriOrtu.statusInfaqBulanIni === "LUNAS"
-                      ? "bg-emerald-50 border-emerald-200 text-emerald-950"
-                      : "bg-amber-50 border-amber-300 text-amber-950"
-                  }`}>
-                    <p className="text-xs font-extrabold uppercase tracking-wider mb-1">Status Infaq Syahriah Bulan Ini</p>
-                    <p className="text-sm sm:text-base font-extrabold">
-                      {santriOrtu.statusInfaqBulanIni === "LUNAS"
-                        ? "Alhamdulillah, infaq bulan ini sudah tercatat LUNAS."
-                        : "Pengingat Lembut: Infaq bulan ini belum tercatat. Bapak/Ibu dapat menyalurkan melalui rekening/QRIS di bawah."}
-                    </p>
-                  </div>
+                  {(() => {
+                    const currYm = getCurrentMonthWib();
+                    const waliKelasOrtu = getWaliKelasByKelas(santriOrtu.kelas);
+                    const defNom = Number(waliKelasOrtu?.nominalInfaq || 50000);
+                    const recNow = resolveInfaqRecordForMonth(santriOrtu, data.infaqLog || [], currYm, defNom);
+                    const isLunasNow = recNow.status === "LUNAS";
+                    const prevList = getPreviousMonths(currYm, 3);
+                    return (
+                      <div className="space-y-3">
+                        <div className={`p-4 sm:p-5 ${radius} border shadow-sm ${
+                          isLunasNow
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-950"
+                            : "bg-amber-50 border-amber-300 text-amber-950"
+                        }`}>
+                          <p className="text-xs font-extrabold uppercase tracking-wider mb-1">
+                            Status Infaq Syahriah • {formatBulanIndo(currYm)}
+                          </p>
+                          <p className="text-sm sm:text-base font-extrabold">
+                            {isLunasNow
+                              ? `Alhamdulillah, infaq ${formatBulanIndo(currYm)} sudah tercatat LUNAS${recNow.tanggalBayar ? ` (Tgl Bayar: ${formatTanggalIndo(recNow.tanggalBayar)})` : ""}.`
+                              : `Pengingat Lembut: Infaq ${formatBulanIndo(currYm)} belum tercatat. Bapak/Ibu dapat menyalurkan melalui rekening/QRIS di bawah.`}
+                          </p>
+                          {isLunasNow && (
+                            <p className="text-xs text-emerald-800 mt-1">
+                              Nominal: <b>{formatRupiah(recNow.nominal)}</b>{recNow.metode ? ` • Metode: ${recNow.metode}` : ""}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className={`bg-white p-4 ${radius} border border-slate-200 shadow-sm space-y-2.5`}>
+                          <p className="text-xs font-extrabold text-[#0F4C5C]">Riwayat Infaq 3 Bulan Sebelumnya</p>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            {prevList.map((pm) => {
+                              const pRec = resolveInfaqRecordForMonth(santriOrtu, data.infaqLog || [], pm, defNom);
+                              const pLunas = pRec.status === "LUNAS";
+                              return (
+                                <div
+                                  key={pm}
+                                  className={`p-3 rounded-2xl border text-xs flex items-center justify-between gap-2 ${
+                                    pLunas ? "bg-emerald-50/70 border-emerald-200" : "bg-amber-50/70 border-amber-200"
+                                  }`}
+                                >
+                                  <div>
+                                    <p className="font-extrabold text-slate-900">{formatBulanIndo(pm)}</p>
+                                    <p className="text-[10px] text-slate-600">
+                                      {pLunas
+                                        ? pRec.tanggalBayar
+                                          ? `Dibayar: ${formatTanggalIndo(pRec.tanggalBayar, true)}`
+                                          : "Tercatat Lunas"
+                                        : "Belum tercatat lunas"}
+                                    </p>
+                                  </div>
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
+                                    pLunas ? "bg-emerald-600 text-white" : "bg-amber-200 text-amber-950"
+                                  }`}>
+                                    {pLunas ? "LUNAS" : "BELUM"}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {/* Infaq Kelas Ananda */}

@@ -13,7 +13,7 @@ import { useToast } from "@/components/ToastSystem";
 import RoundedSelect from "@/components/RoundedSelect";
 import RekapBulananView from "@/components/RekapBulananView";
 import InfaqDetailModal, { InfaqEditTarget } from "@/components/InfaqDetailModal";
-import { formatTanggalIndo, getCurrentMonthWib, getTodayWib, resolveInfaqRecordForMonth } from "@/lib/constants";
+import { formatBulanIndo, formatBulanSingkat, formatTanggalIndo, getCurrentMonthWib, getPreviousMonths, getTodayWib, resolveInfaqRecordForMonth, shiftMonth } from "@/lib/constants";
 
 type FitMode = "cover" | "contain";
 type CropPos = "top" | "center" | "bottom";
@@ -202,16 +202,25 @@ export default function InfaqPhbiWorkspace({
   // Filter status infaq santri & Alert WA
   const [filterKelas, setFilterKelas] = useState<string>(staffUser?.waliKelas || "SEMUA");
   const [filterStatus, setFilterStatus] = useState<string>("SEMUA");
+  const [infaqBulan, setInfaqBulan] = useState<string>(getCurrentMonthWib());
   const [sendingAlert, setSendingAlert] = useState(false);
   const [waLinksModal, setWaLinksModal] = useState<{ nama: string; noWa: string; url: string }[] | null>(null);
   const [infaqEditTarget, setInfaqEditTarget] = useState<InfaqEditTarget | null>(null);
 
+  const getClassNominalEarly = (kls: string) => {
+    const wali = (data?.staff || []).find((st: any) => st.waliKelas === kls);
+    return Number(wali?.nominalInfaq || 50000);
+  };
   const filteredSantri = (data?.santri || []).filter((s: any) => {
     if (filterKelas !== "SEMUA" && s.kelas !== filterKelas) return false;
-    if (filterStatus !== "SEMUA" && s.statusInfaqBulanIni !== filterStatus) return false;
+    const rec = resolveInfaqRecordForMonth(s, data?.infaqLog || [], infaqBulan, getClassNominalEarly(s.kelas));
+    if (filterStatus !== "SEMUA" && rec.status !== filterStatus) return false;
     return true;
   });
-  const belumLunasAll = filteredSantri.filter((s: any) => s.statusInfaqBulanIni !== "LUNAS");
+  const belumLunasAll = filteredSantri.filter((s: any) => {
+    const rec = resolveInfaqRecordForMonth(s, data?.infaqLog || [], infaqBulan, getClassNominalEarly(s.kelas));
+    return rec.status !== "LUNAS";
+  });
 
   const allPhbi: any[] = [...(data?.phbi || [])].sort(
     (a, b) => Number(a.urutanBanner || 1) - Number(b.urutanBanner || 1) || a.id - b.id
@@ -386,9 +395,9 @@ export default function InfaqPhbiWorkspace({
     return Number(wali?.nominalInfaq || 50000);
   };
 
-  const toggleInfaqSantri = async (s: any) => {
+  const toggleInfaqSantri = async (s: any, targetBulan = infaqBulan) => {
     const defNom = getClassNominal(s.kelas);
-    const rec = resolveInfaqRecordForMonth(s, data?.infaqLog || [], currentMonthWib, defNom);
+    const rec = resolveInfaqRecordForMonth(s, data?.infaqLog || [], targetBulan, defNom);
     const nextStatus = rec.status === "LUNAS" ? "BELUM" : "LUNAS";
     await fetch("/api/sim", {
       method: "POST",
@@ -397,7 +406,7 @@ export default function InfaqPhbiWorkspace({
         action: "UPDATE_STATUS_INFAQ_SANTRI",
         payload: {
           santriId: s.id,
-          bulan: currentMonthWib,
+          bulan: targetBulan,
           statusInfaqBulanIni: nextStatus,
           tanggalBayar: nextStatus === "LUNAS" ? todayWib : "",
           nominal: nextStatus === "LUNAS" ? defNom : 0,
@@ -1037,6 +1046,53 @@ export default function InfaqPhbiWorkspace({
       {/* TAB 4: STATUS & ALERT WA OTOMATIS INFAQ SANTRI */}
       {tab === "santri" && (
         <div className="space-y-3.5">
+          <div className={`bg-white p-3.5 ${radius} border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2`}>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1 bg-slate-50 p-1 rounded-2xl border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setInfaqBulan(shiftMonth(infaqBulan, -1))}
+                  className="w-8 h-8 rounded-xl bg-white hover:bg-emerald-50 text-slate-700 font-extrabold text-sm border border-slate-200"
+                  title="Bulan sebelumnya"
+                >
+                  ‹
+                </button>
+                <input
+                  type="month"
+                  value={infaqBulan}
+                  onChange={(e) => { if (e.target.value) setInfaqBulan(e.target.value); }}
+                  className="px-2 py-1 text-xs sm:text-sm font-extrabold text-[#0F5132] bg-transparent outline-none cursor-pointer"
+                />
+                <button
+                  type="button"
+                  onClick={() => setInfaqBulan(shiftMonth(infaqBulan, 1))}
+                  className="w-8 h-8 rounded-xl bg-white hover:bg-emerald-50 text-slate-700 font-extrabold text-sm border border-slate-200"
+                  title="Bulan berikutnya"
+                >
+                  ›
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {[...getPreviousMonths(currentMonthWib, 3), currentMonthWib].map((ym) => (
+                  <button
+                    key={ym}
+                    type="button"
+                    onClick={() => setInfaqBulan(ym)}
+                    className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold border transition ${
+                      infaqBulan === ym
+                        ? "bg-[#0F5132] text-white border-[#D4AF37] shadow-sm"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:border-[#0F5132]"
+                    }`}
+                  >
+                    {formatBulanSingkat(ym)}{ym === currentMonthWib ? " (Ini)" : ""}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <span className="text-[11px] font-bold text-[#0F4C5C]">
+              Periode aktif: <b>{formatBulanIndo(infaqBulan)}</b>
+            </span>
+          </div>
           <div className={`bg-white p-4 ${radius} border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3`}>
             <div className="flex flex-wrap items-center gap-2">
               <RoundedSelect
@@ -1086,7 +1142,7 @@ export default function InfaqPhbiWorkspace({
             ) : (
               filteredSantri.map((s: any) => {
                 const defNom = getClassNominal(s.kelas);
-                const rec = resolveInfaqRecordForMonth(s, data?.infaqLog || [], currentMonthWib, defNom);
+                const rec = resolveInfaqRecordForMonth(s, data?.infaqLog || [], infaqBulan, defNom);
                 const lunas = rec.status === "LUNAS";
                 const paidToday = lunas && rec.tanggalBayar === todayWib;
                 return (
@@ -1110,14 +1166,46 @@ export default function InfaqPhbiWorkspace({
                       {lunas ? (
                         <p className="text-[10px] font-bold text-[#0F5132] mt-0.5">
                           {rec.tanggalBayar
-                            ? `Dibayar: ${formatTanggalIndo(rec.tanggalBayar, true)} • ${rec.metode || "Tunai"} • ${formatRupiah(rec.nominal)}`
-                            : `Tercatat Lunas • ${formatRupiah(rec.nominal)}`}
+                            ? `📅 Dibayar: ${formatTanggalIndo(rec.tanggalBayar, true)} • ${rec.metode || "Tunai"} • ${formatRupiah(rec.nominal)}`
+                            : `Tercatat Lunas • ${formatRupiah(rec.nominal)} — klik Detail/Tgl untuk isi tanggal`}
                         </p>
                       ) : s.terakhirAlertInfaq ? (
                         <p className="text-[10px] text-emerald-700 font-semibold mt-0.5">
                           Alert terakhir: {s.terakhirAlertInfaq}
                         </p>
                       ) : null}
+                      <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                        <span className="text-[9px] font-bold text-slate-400">Bln lalu:</span>
+                        {getPreviousMonths(infaqBulan, 3).map((pm) => {
+                          const pRec = resolveInfaqRecordForMonth(s, data?.infaqLog || [], pm, defNom);
+                          const pLunas = pRec.status === "LUNAS";
+                          return (
+                            <button
+                              key={pm}
+                              type="button"
+                              onClick={() =>
+                                setInfaqEditTarget({
+                                  santri: s,
+                                  bulan: pm,
+                                  defaultNominal: defNom,
+                                  status: "LUNAS",
+                                  tanggalBayar: pRec.tanggalBayar || todayWib,
+                                  nominal: pRec.nominal > 0 ? pRec.nominal : defNom,
+                                  metode: pRec.metode || "Tunai",
+                                  catatan: pRec.catatan || "",
+                                })
+                              }
+                              className={`px-1.5 py-0.5 rounded-lg text-[9.5px] font-extrabold border transition ${
+                                pLunas
+                                  ? "bg-emerald-50 text-[#0F5132] border-emerald-200"
+                                  : "bg-amber-50 text-amber-900 border-amber-300 hover:bg-[#0F5132] hover:text-white hover:border-[#0F5132]"
+                              }`}
+                            >
+                              {pLunas ? `✓ ${formatBulanSingkat(pm)}` : `${formatBulanSingkat(pm)}: Belum`}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     <div className="flex flex-col gap-1.5 shrink-0">
@@ -1137,7 +1225,7 @@ export default function InfaqPhbiWorkspace({
                         onClick={() =>
                           setInfaqEditTarget({
                             santri: s,
-                            bulan: currentMonthWib,
+                            bulan: infaqBulan,
                             defaultNominal: defNom,
                             status: rec.status,
                             tanggalBayar: rec.tanggalBayar || todayWib,

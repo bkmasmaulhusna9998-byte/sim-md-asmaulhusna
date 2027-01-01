@@ -288,6 +288,21 @@ export function isWeekendDay(ym: string, day: number): boolean {
   return dow === 0 || dow === 6;
 }
 
+export function formatBulanSingkat(ym: string): string {
+  const m = String(ym || "").match(/^(\d{4})-(\d{2})$/);
+  if (!m) return ym || "";
+  const idx = Math.max(0, Math.min(11, Number(m[2]) - 1));
+  return `${NAMA_BULAN_INDO[idx].slice(0, 3)} ${m[1].slice(2)}`;
+}
+
+export function getPreviousMonths(baseYm: string, count = 3): string[] {
+  const arr: string[] = [];
+  for (let i = count; i >= 1; i--) {
+    arr.push(shiftMonth(baseYm, -i));
+  }
+  return arr;
+}
+
 export function resolveInfaqRecordForMonth(
   santri: any,
   infaqLog: any[],
@@ -310,30 +325,51 @@ export function resolveInfaqRecordForMonth(
   );
   if (matched) {
     const isLunas = matched.status === "LUNAS";
+    const updatedDateFallback =
+      typeof matched.updatedAt === "string" && /^\d{4}-\d{2}-\d{2}/.test(matched.updatedAt)
+        ? matched.updatedAt.slice(0, 10)
+        : "";
+    const resolvedDate = isLunas ? (matched.tanggalBayar || updatedDateFallback) : "";
     return {
       status: isLunas ? "LUNAS" : "BELUM",
-      tanggalBayar: isLunas ? (matched.tanggalBayar || "") : "",
+      tanggalBayar: resolvedDate,
       nominal: isLunas ? Number(matched.nominal || defaultNominal) : 0,
       metode: isLunas ? (matched.metode || "Tunai") : "",
       catatan: matched.catatan || "",
       updatedBy: matched.updatedBy || "",
       updatedAt: matched.updatedAt || "",
-      isLegacyNoDate: isLunas && !matched.tanggalBayar,
+      isLegacyNoDate: isLunas && !resolvedDate,
       isFromLog: true,
     };
   }
-  if (bulan === currentBulan && santri.statusInfaqBulanIni === "LUNAS") {
-    return {
-      status: "LUNAS",
-      tanggalBayar: santri.tanggalBayarInfaq || "",
-      nominal: Number(santri.nominalBayarInfaq || defaultNominal),
-      metode: santri.metodeInfaq || "",
-      catatan: santri.catatanInfaq || "",
-      updatedBy: "",
-      updatedAt: "",
-      isLegacyNoDate: !santri.tanggalBayarInfaq,
-      isFromLog: false,
-    };
+  const legacyDate = String(santri.tanggalBayarInfaq || "").trim();
+  if (santri.statusInfaqBulanIni === "LUNAS") {
+    if (legacyDate && legacyDate.startsWith(bulan)) {
+      return {
+        status: "LUNAS",
+        tanggalBayar: legacyDate,
+        nominal: Number(santri.nominalBayarInfaq || defaultNominal),
+        metode: santri.metodeInfaq || "Tunai",
+        catatan: santri.catatanInfaq || "",
+        updatedBy: "",
+        updatedAt: "",
+        isLegacyNoDate: false,
+        isFromLog: false,
+      };
+    }
+    if (!legacyDate && bulan === currentBulan) {
+      return {
+        status: "LUNAS",
+        tanggalBayar: "",
+        nominal: Number(santri.nominalBayarInfaq || defaultNominal),
+        metode: santri.metodeInfaq || "",
+        catatan: santri.catatanInfaq || "",
+        updatedBy: "",
+        updatedAt: "",
+        isLegacyNoDate: true,
+        isFromLog: false,
+      };
+    }
   }
   return {
     status: "BELUM",

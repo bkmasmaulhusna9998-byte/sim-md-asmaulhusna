@@ -1,22 +1,27 @@
-# SIM Madrasah Asmaul Husna v3.9
+# SIM Madrasah Asmaul Husna v3.10
 
-Sistem Informasi Manajemen Madrasah & Yayasan Pendidikan dan Sosial Asmaul Husna berbasis Next.js 15, React 19, Drizzle ORM, Turso Cloud, dan Tailwind CSS (melanjutkan seluruh fitur **v3.5–v3.8** + pembaruan **v3.9**).
+Sistem Informasi Manajemen Madrasah & Yayasan Pendidikan dan Sosial Asmaul Husna berbasis Next.js 15, React 19, Drizzle ORM, Turso Cloud, dan Tailwind CSS (melanjutkan seluruh fitur **v3.5–v3.9** + pembaruan **v3.10**).
 
-## Pembaruan v3.9 (Kartu Foto Bintang Kesolehan — 3 Batang Vertikal Full Foto Tiap Kategori)
-1. **Tampilan 3 Batang Vertikal Full Foto (`grid-cols-3`) di Semua Kelas (Kelas A, B, C):**
-   - Setiap kategori pada papan **Perolehan Bintang Kesolehan** di Dashboard Umum (dan pratinjau di tab **`⭐ Bintang Kesolehan`** Wali Kelas) kini dibagi menjadi **3 batang vertikal sejajar** seukuran area kategori sebelumnya (`h-[245px] sm:h-[295px]`).
-   - Foto santri mengisi penuh seluruh bidang batang vertikal (`object-cover object-top`) dengan gradasi halus atas-bawah sehingga nomor juara (`#1/#2/#3`), lencana nilai/poin, bintang, nama santri, kelas/sub-kelas, dan catatan tetap tajam terbaca.
-   - Jika santri belum memiliki foto, batang vertikal tetap seragam menggunakan latar gradasi tema kelas dan inisial santri.
-2. **Kompresi Foto Otomatis Rasio Vertikal 3:4 (`300×400`):**
-   - Fungsi `compressSantriPhoto()` pada `src/lib/constants.ts` diperbarui ke proporsi potret vertikal **3:4 (`300×400`)** agar foto yang diunggah wali kelas langsung pas mengisi seluruh batang vertikal tanpa terpotong bagian kepala.
-
-## Seluruh Fitur v3.5–v3.8 Tetap Utuh
-Papan Bintang Kesolehan tiap kelas (kriteria kustom wali kelas + otomatis Top 3 Point & Capaian Kelas B + bonus point), pembagian khusus **Kelas A Kecil & A Besar** (1-klik & massal), Wali Kelas kelola santri lengkap, akun orang tua mandiri (`scrypt$`), master mata pelajaran manual, jadwal multi-slot + 6 desain poster unik (PNG 1080×1350 & PDF A4), Rekap Bulanan 5-sheet, Log Infaq, Multi-surah setoran + Nilai, Bot WA, Infaq & PHBI, SOP, dan Pendaftaran Santri Baru.
+## Pembaruan v3.10 (Tanggal Bayar Infaq Otomatis & Pelunasan Bulan Sebelumnya)
+1. **Tanggal Bayar Selalu Muncul Jelas Saat Status LUNAS di Hari Tersebut:**
+   - Setiap pencatatan `LUNAS` (dari **Atur Infaq**, **Tabel Rekap Infaq**, **Infaq & PHBI**, maupun form **Edit Data Santri**) kini otomatis menyimpan tanggal bayar WIB hari tersebut (`YYYY-MM-DD`, tampil sebagai `1 Jan 2027`) ke `log_infaq_santri` dan `data_santri`.
+   - Untuk data lama sebelum v3.5 yang berstatus `LUNAS` tanpa tanggal bayar, kolom **`Tgl Bayar`** kini menampilkan tombol klik langsung **`📅 Isi Tgl`** beserta tombol massal **`📅 Catat Tgl Hari Ini`** (`SYNC_LEGACY_INFAQ_DATE`) agar seluruh tanggal bayar langsung rapi tanpa tulisan statis `"Tercatat"`.
+   - Memperbaiki logika pergantian bulan di `resolveInfaqRecordForMonth()` sehingga pembayaran bulan lalu yang sudah memiliki tanggal tidak terbawa keliru menjadi `LUNAS` di bulan baru.
+2. **Memunculkan Bulan Sebelumnya untuk Langsung Dilunasi:**
+   - **Ruang Wali Kelas → `Atur Infaq`** dan **Menu 6 → `Infaq & PHBI`** kini dilengkapi **Pemilih Bulan (`‹ [Bulan] ›`)** + **tombol pintas 3 bulan sebelumnya** (lengkap dengan lencana jumlah santri belum lunas).
+   - **Tabel Rekap Infaq** (`Rekap Bulanan` & `Rekap Bendahara`) kini memiliki kolom **`Bulan Sebelumnya`** berisi 3 chip interaktif (`Okt 26`, `Nov 26`, `Des 26`) dan setiap kartu santri di **`Atur Infaq`** / **`Infaq & PHBI`** juga menampilkan baris chip **`Bln lalu:`** — klik bulan yang berwarna oranye (`Belum`) untuk langsung melunasi bulan tersebut dengan tanggal bayar hari ini!
+   - Tabel **`Sudah Bayar / Selesai Diupdate Hari Ini`** kini mencatat semua pelunasan yang terjadi hari ini lintas bulan (termasuk pelunasan bulan sebelumnya) lengkap dengan label **`Untuk Bulan`** dan **`Tgl Bayar`**.
+   - Kolom **`Aksi` (`✓ Lunas` & `Detail`)** pada Tabel Rekap Infaq dibuat *sticky* di sisi kanan agar tidak terpotong di layar sempit.
+   - **Portal Orang Tua → Tab `Infaq`** kini menampilkan tanggal bayar bulan berjalan beserta **Riwayat Infaq 3 Bulan Sebelumnya**.
 
 ## Cara Upload ke GitHub & Deploy ke Vercel
-Ekstrak `sim-madrasah-asmaul-husna-v3.9.zip`, lalu unggah dan timpa 5 file yang berubah ke repositori GitHub Anda (tanpa ubah database/env/dependency):
+Ekstrak `sim-madrasah-asmaul-husna-v3.10.zip`, lalu unggah dan timpa 9 file yang berubah ke repositori GitHub Anda (tanpa ubah database/env/dependency):
 1. `package.json`
 2. `src/lib/constants.ts`
-3. `src/components/BintangKesolehanShowcase.tsx`
-4. `src/components/BintangKesolehanManager.tsx`
-5. `README.md`
+3. `src/app/api/sim/route.ts`
+4. `src/components/InfaqDetailModal.tsx`
+5. `src/components/RekapBulananView.tsx`
+6. `src/components/RuangKelasWorkspace.tsx`
+7. `src/components/InfaqPhbiWorkspace.tsx`
+8. `src/app/page.tsx`
+9. `README.md`

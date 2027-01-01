@@ -19,7 +19,7 @@ import {
   resolveInfaqRecordForMonth,
   shiftMonth,
 } from "@/lib/constants";
-import { formatSubKelasALabel, normalizeSubKelasA } from "@/lib/constants";
+import { formatSubKelasALabel, normalizeSubKelasA, formatBulanSingkat, getPreviousMonths } from "@/lib/constants";
 
 type RekapSubTab = "ringkasan" | "presensi" | "capaian" | "infaq";
 type InfaqQuickFilter = "SEMUA" | "HARI_INI" | "LUNAS" | "BELUM";
@@ -77,6 +77,7 @@ export default function RekapBulananView({
   fixedKelas,
   initialSubTab = "ringkasan",
   initialFilter = "SEMUA",
+  initialBulan,
   data,
   staffUser,
   onRefresh,
@@ -85,6 +86,7 @@ export default function RekapBulananView({
   fixedKelas?: "A" | "B" | "C";
   initialSubTab?: RekapSubTab;
   initialFilter?: InfaqQuickFilter;
+  initialBulan?: string;
   data: any;
   staffUser?: any;
   onRefresh: () => void;
@@ -93,7 +95,8 @@ export default function RekapBulananView({
   const todayWib = getTodayWib();
   const currentMonthWib = getCurrentMonthWib();
 
-  const [bulan, setBulan] = useState<string>(currentMonthWib);
+  const [bulan, setBulan] = useState<string>(initialBulan || currentMonthWib);
+  const [syncingLegacy, setSyncingLegacy] = useState(false);
   const [pilihKelas, setPilihKelas] = useState<string>(fixedKelas || "SEMUA");
   const [subKelasA, setSubKelasA] = useState<string>("SEMUA");
   const [subTab, setSubTab] = useState<RekapSubTab>(initialSubTab);
@@ -257,6 +260,60 @@ export default function RekapBulananView({
     });
   }, [baseSantri, infaqLogAll, bulan, presensiBulan, todayWib, staffAll]);
 
+  const prevMonths = useMemo(() => getPreviousMonths(bulan, 3), [bulan]);
+  const quickMonthTabs = useMemo(() => {
+    const base = [...getPreviousMonths(currentMonthWib, 3), currentMonthWib];
+    return base.map((ym) => {
+      const belum = baseSantri.filter((s: any) => {
+        const rec = resolveInfaqRecordForMonth(s, infaqLogAll, ym, getDefaultNominal(s.kelas));
+        return rec.status !== "LUNAS";
+      }).length;
+      return { ym, belum };
+    });
+  }, [currentMonthWib, baseSantri, infaqLogAll, staffAll]);
+
+  const paidTodayAllMonths = useMemo(() => {
+    const santriMap = new Map<number, any>();
+    for (const s of baseSantri) santriMap.set(Number(s.id), s);
+    const items: {
+      key: string;
+      santri: any;
+      bulan: string;
+      nominal: number;
+      metode: string;
+      updatedBy: string;
+      catatan: string;
+      tanggalBayar: string;
+    }[] = [];
+    const seen = new Set<string>();
+    for (const l of infaqLogAll) {
+      const sid = Number(l.santriId);
+      const s = santriMap.get(sid);
+      if (!s) continue;
+      if (l.status === "LUNAS" && l.tanggalBayar === todayWib) {
+        const k = `${sid}-${l.bulan}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        items.push({
+          key: k,
+          santri: s,
+          bulan: String(l.bulan || bulan),
+          nominal: Number(l.nominal || getDefaultNominal(s.kelas)),
+          metode: l.metode || "Tunai",
+          updatedBy: l.updatedBy || "",
+          catatan: l.catatan || "",
+          tanggalBayar: l.tanggalBayar,
+        });
+      }
+    }
+    return items.sort((a, b) => String(a.santri.nama || "").localeCompare(String(b.santri.nama || ""), "id"));
+  }, [baseSantri, infaqLogAll, todayWib, bulan, staffAll]);
+
+  const legacyNoDateRows = useMemo(
+    () => rowsAll.filter((r) => r.infaq.status === "LUNAS" && r.infaq.isLegacyNoDate),
+    [rowsAll]
+  );
+
   // Statistik KPI (berdasarkan baseSantri bulan terpilih)
   const kpi = useMemo(() => {
     const paidTodayRows = rowsAll.filter((r) => r.isPaidToday);
@@ -414,17 +471,61 @@ export default function RekapBulananView({
     }
   };
 
-  const openEditModal = (r: any) => {
+  const openEditModal = (r: any, forceLunas = false) => {
     setEditTarget({
       santri: r.santri,
       bulan,
       defaultNominal: r.defNom,
-      status: r.infaq.status,
+      status: forceLunas ? "LUNAS" : r.infaq.status,
       tanggalBayar: r.infaq.tanggalBayar || todayWib,
       nominal: r.infaq.nominal > 0 ? r.infaq.nominal : r.defNom,
       metode: r.infaq.metode || "Tunai",
       catatan: r.infaq.catatan || "",
     });
+  };
+
+  const openEditModalForMonth = (santri: any, targetBulan: string, defNom: number) => {
+    const rec = resolveInfaqRecordForMonth(santri, infaqLogAll, targetBulan, defNom);
+    setEditTarget({
+      santri,
+      bulan: targetBulan,
+      defaultNominal: defNom,
+      status: "LUNAS",
+      tanggalBayar: rec.tanggalBayar || todayWib,
+      nominal: rec.nominal > 0 ? rec.nominal : defNom,
+      metode: rec.metode || "Tunai",
+      catatan: rec.catatan || "",
+    });
+  };
+
+  const handleSyncLegacyDates = async () => {
+    if (legacyNoDateRows.length === 0) return;
+    setSyncingLegacy(true);
+    try {
+      const res = await fetch("/api/sim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "SYNC_LEGACY_INFAQ_DATE",
+          payload: {
+            bulan,
+            tanggalBayar: todayWib,
+            santriIds: legacyNoDateRows.map((r) => r.santri.id),
+            updatedBy: staffUser?.nama || "Admin / Wali Kelas",
+          },
+        }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        onRefresh();
+        notify(json.message || "Tanggal bayar berhasil dilengkapi.", "success", "Tanggal Bayar Tercatat");
+      } else {
+        notify(json.error || "Gagal melengkapi tanggal bayar.", "error");
+      }
+    } catch {
+      notify("Koneksi gagal saat melengkapi tanggal bayar.", "error");
+    }
+    setSyncingLegacy(false);
   };
 
   // EXPORT EXCEL MULTI-SHEET (.xlsx) SIAP LAPOR BENDAHARA
@@ -704,15 +805,36 @@ export default function RekapBulananView({
               ›
             </button>
           </div>
-          {bulan !== currentMonthWib && (
-            <button
-              type="button"
-              onClick={() => setBulan(currentMonthWib)}
-              className="px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold"
-            >
-              Kembali Bulan Ini
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-1">
+            {quickMonthTabs.map((qm) => {
+              const active = bulan === qm.ym;
+              const isCurr = qm.ym === currentMonthWib;
+              return (
+                <button
+                  key={qm.ym}
+                  type="button"
+                  onClick={() => setBulan(qm.ym)}
+                  className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold border transition inline-flex items-center gap-1 ${
+                    active
+                      ? "bg-[#0F5132] text-white border-[#D4AF37] shadow-sm"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:border-[#0F5132]"
+                  }`}
+                >
+                  <span>{formatBulanSingkat(qm.ym)}{isCurr ? " (Ini)" : ""}</span>
+                  {qm.belum > 0 && (
+                    <span
+                      className={`px-1.5 rounded-full text-[9px] font-extrabold ${
+                        active ? "bg-[#D4AF37] text-slate-950" : "bg-amber-100 text-amber-900"
+                      }`}
+                      title={`${qm.belum} santri belum lunas di ${formatBulanIndo(qm.ym)}`}
+                    >
+                      {qm.belum}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
 
           {/* Class selector for Bendahara mode */}
           {mode === "BENDAHARA" && (
@@ -1017,11 +1139,27 @@ export default function RekapBulananView({
                         )}
                       </td>
                       <td className="px-2.5 py-2 whitespace-nowrap text-slate-700 font-semibold">
-                        {r.infaq.tanggalBayar
-                          ? formatTanggalIndo(r.infaq.tanggalBayar, true)
-                          : r.infaq.isLegacyNoDate
-                          ? "Tercatat"
-                          : "—"}
+                        {r.infaq.tanggalBayar ? (
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(r)}
+                            className="text-[#0F5132] hover:underline font-bold"
+                            title="Klik untuk ubah tanggal bayar"
+                          >
+                            {formatTanggalIndo(r.infaq.tanggalBayar, true)}
+                          </button>
+                        ) : r.infaq.isLegacyNoDate ? (
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(r, true)}
+                            className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-[10px] font-extrabold hover:bg-amber-100"
+                            title="Klik untuk melengkapi tanggal bayar"
+                          >
+                            📅 Isi Tgl
+                          </button>
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       <td className="px-2.5 py-2 whitespace-nowrap text-slate-600">{r.infaq.metode || "—"}</td>
                       <td className="px-3 py-2 text-right font-extrabold whitespace-nowrap">
@@ -1393,10 +1531,9 @@ export default function RekapBulananView({
         </div>
       )}
 
-      {/* ==================== TABEL 4: INFAQ SEBULAN & BAYAR HARI INI ==================== */}
+      {/* ==================== TABEL 4: INFAQ SEBULAN, BULAN SEBELUMNYA & BAYAR HARI INI ==================== */}
       {subTab === "infaq" && (
         <div className="space-y-4">
-          {/* Highlight Tabel Pembayaran Selesai / Diupdate Hari Ini */}
           <div className="bg-white rounded-2xl border-2 border-[#0F5132]/30 shadow-sm overflow-hidden">
             <div className="px-4 py-3 bg-gradient-to-r from-[#0F5132] to-[#0F4C5C] text-white flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1404,48 +1541,60 @@ export default function RekapBulananView({
                   Rekap Harian • {formatTanggalIndo(todayWib)}
                 </p>
                 <h4 className="text-sm font-extrabold">
-                  Sudah Bayar / Selesai Diupdate Hari Ini ({kpi.paidTodayRows.length} santri)
+                  Sudah Bayar / Selesai Diupdate Hari Ini ({paidTodayAllMonths.length} pembayaran)
                 </h4>
               </div>
               <span className="px-3 py-1 rounded-full bg-[#D4AF37] text-slate-950 text-xs font-extrabold">
-                Total Hari Ini: {formatRupiah(kpi.rpHariIni)}
+                Total Hari Ini: {formatRupiah(paidTodayAllMonths.reduce((s, x) => s + x.nominal, 0))}
               </span>
             </div>
 
-            {kpi.paidTodayRows.length === 0 ? (
+            {paidTodayAllMonths.length === 0 ? (
               <p className="px-4 py-5 text-xs text-slate-500 text-center">
-                Belum ada pembayaran infaq yang tercatat pada tanggal {formatTanggalIndo(todayWib)}. Saat Anda menekan <b>✓ Lunas</b> atau <b>Detail / Tgl</b> hari ini, namanya otomatis masuk ke tabel ini.
+                Belum ada pembayaran infaq yang tercatat pada tanggal <b>{formatTanggalIndo(todayWib)}</b>. Saat Anda menekan <b>✓ Lunas</b>, melunasi <b>Bulan Sebelumnya</b>, atau <b>Detail</b> hari ini, tanggal <b>{formatTanggalIndo(todayWib, true)}</b> dan namanya langsung muncul di sini.
               </p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left border-collapse min-w-[640px]">
+                <table className="w-full text-xs text-left border-collapse min-w-[660px]">
                   <thead className="bg-slate-50 text-slate-600 font-extrabold border-b border-slate-200">
                     <tr>
                       <th className="px-3 py-2 text-center w-10">No</th>
                       <th className="px-3 py-2">Nama Santri</th>
                       <th className="px-2 py-2 text-center">Kls</th>
+                      <th className="px-3 py-2">Untuk Bulan</th>
+                      <th className="px-3 py-2">Tgl Bayar</th>
                       <th className="px-3 py-2">Metode</th>
                       <th className="px-3 py-2 text-right">Nominal (Rp)</th>
                       <th className="px-3 py-2">Diupdate Oleh</th>
-                      <th className="px-3 py-2">Catatan</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {kpi.paidTodayRows.map((r, i) => (
-                      <tr key={r.santri.id} className="hover:bg-emerald-50/30">
+                    {paidTodayAllMonths.map((item, i) => (
+                      <tr key={item.key} className="hover:bg-emerald-50/30">
                         <td className="px-3 py-2 text-center font-bold text-slate-500">{i + 1}</td>
-                        <td className="px-3 py-2 font-extrabold text-slate-900">{r.santri.nama}</td>
-                        <td className="px-2 py-2 text-center font-bold text-[#0F4C5C]">{r.santri.kelas}</td>
+                        <td className="px-3 py-2 font-extrabold text-slate-900">{item.santri.nama}</td>
+                        <td className="px-2 py-2 text-center font-bold text-[#0F4C5C]">{item.santri.kelas}</td>
+                        <td className="px-3 py-2">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                            item.bulan < currentMonthWib
+                              ? "bg-amber-100 text-amber-900 border border-amber-300"
+                              : "bg-emerald-50 text-[#0F5132] border border-emerald-200"
+                          }`}>
+                            {formatBulanIndo(item.bulan)}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 font-bold text-[#0F5132] whitespace-nowrap">
+                          {formatTanggalIndo(item.tanggalBayar, true)}
+                        </td>
                         <td className="px-3 py-2">
                           <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-[#0F4C5C] font-bold text-[10px]">
-                            {r.infaq.metode || "Tunai"}
+                            {item.metode || "Tunai"}
                           </span>
                         </td>
                         <td className="px-3 py-2 text-right font-extrabold text-[#0F5132]">
-                          {formatRupiah(r.infaq.nominal)}
+                          {formatRupiah(item.nominal)}
                         </td>
-                        <td className="px-3 py-2 text-slate-600">{r.infaq.updatedBy || "—"}</td>
-                        <td className="px-3 py-2 text-slate-600 italic">{r.infaq.catatan || "—"}</td>
+                        <td className="px-3 py-2 text-slate-600">{item.updatedBy || "—"}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1454,31 +1603,51 @@ export default function RekapBulananView({
             )}
           </div>
 
-          {/* Tabel Lengkap Infaq Sebulan */}
+          {legacyNoDateRows.length > 0 && (
+            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2.5 text-xs text-amber-950">
+              <span>
+                Terdapat <b>{legacyNoDateRows.length} santri</b> berstatus <b>LUNAS</b> dari data lama yang belum memiliki tanggal bayar. Klik <b>📅 Isi Tgl</b> pada tiap baris atau lengkapi sekaligus dengan tanggal hari ini ({formatTanggalIndo(todayWib, true)}).
+              </span>
+              <button
+                type="button"
+                disabled={syncingLegacy}
+                onClick={handleSyncLegacyDates}
+                className="px-3.5 py-2 rounded-xl bg-[#0F5132] text-white font-bold text-xs shadow-sm hover:bg-[#0c4228] disabled:opacity-60 shrink-0"
+              >
+                {syncingLegacy ? "Menyimpan..." : `📅 Catat Tgl Hari Ini (${legacyNoDateRows.length} Santri)`}
+              </button>
+            </div>
+          )}
+
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-xs sm:text-sm font-extrabold text-[#0F4C5C]">
-                Tabel Rekap Infaq {labelKelasJudul} — {formatBulanIndo(bulan)}
-              </h4>
+              <div>
+                <h4 className="text-xs sm:text-sm font-extrabold text-[#0F4C5C]">
+                  Tabel Rekap Infaq {labelKelasJudul} — {formatBulanIndo(bulan)}
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  Klik chip bulan sebelumnya yang berwarna oranye untuk langsung melunasi tunggakan bulan tersebut.
+                </p>
+              </div>
               <span className="text-[11px] font-bold text-[#0F5132]">
                 Target: {formatRupiah(kpi.rpTarget)} • Masuk: {formatRupiah(kpi.rpBulanIni)} • Sisa: {formatRupiah(kpi.rpBelum)}
               </span>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left border-collapse min-w-[820px]">
+              <table className="w-full text-xs text-left border-collapse">
                 <thead className="bg-emerald-50/70 text-[#0F5132] font-extrabold border-b border-slate-200">
                   <tr>
-                    <th className="sticky left-0 z-10 bg-emerald-50 px-2.5 py-2.5 text-center w-10 border-r border-slate-200">No</th>
-                    <th className="sticky left-10 z-10 bg-emerald-50 px-3 py-2.5 min-w-[165px] border-r border-slate-200">Nama Santri</th>
+                    <th className="sticky left-0 z-10 bg-emerald-50 px-2 py-2.5 text-center w-9 border-r border-slate-200">No</th>
+                    <th className="sticky left-9 z-10 bg-emerald-50 px-2.5 py-2.5 min-w-[145px] border-r border-slate-200">Nama Santri</th>
                     <th className="px-2 py-2.5 text-center">Kls</th>
-                    <th className="px-3 py-2.5">Wali</th>
                     <th className="px-2.5 py-2.5 text-center">Status</th>
                     <th className="px-2.5 py-2.5 whitespace-nowrap">Tgl Bayar</th>
-                    <th className="px-2.5 py-2.5">Metode</th>
-                    <th className="px-3 py-2.5 text-right whitespace-nowrap">Nominal (Rp)</th>
-                    <th className="px-3 py-2.5">Diupdate Oleh</th>
-                    <th className="px-3 py-2.5">Catatan</th>
-                    <th className="px-3 py-2.5 text-center">Aksi</th>
+                    <th className="px-2.5 py-2.5 whitespace-nowrap">Bulan Sebelumnya</th>
+                    <th className="px-2 py-2.5">Metode</th>
+                    <th className="px-2.5 py-2.5 text-right whitespace-nowrap">Nominal</th>
+                    <th className="px-2.5 py-2.5 whitespace-nowrap">Diupdate Oleh</th>
+                    <th className="px-2.5 py-2.5">Catatan</th>
+                    <th className="sticky right-0 z-10 bg-emerald-50 px-2.5 py-2.5 text-center border-l border-slate-200">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1491,12 +1660,12 @@ export default function RekapBulananView({
                   ) : (
                     filteredRows.map((r, idx) => (
                       <tr key={r.santri.id} className={`hover:bg-slate-50 ${r.isPaidToday ? "bg-emerald-50/35" : ""}`}>
-                        <td className="sticky left-0 z-10 bg-white px-2.5 py-2 text-center font-bold text-slate-500 border-r border-slate-100">{idx + 1}</td>
-                        <td className="sticky left-10 z-10 bg-white px-3 py-2 font-extrabold text-slate-900 border-r border-slate-100 truncate max-w-[180px]">
-                          {r.santri.nama}
+                        <td className="sticky left-0 z-10 bg-white px-2 py-2 text-center font-bold text-slate-500 border-r border-slate-100">{idx + 1}</td>
+                        <td className="sticky left-9 z-10 bg-white px-2.5 py-2 border-r border-slate-100 max-w-[170px]">
+                          <p className="font-extrabold text-slate-900 truncate">{r.santri.nama}</p>
+                          <p className="text-[10px] text-slate-500 truncate">{r.santri.namaOrtu || "—"}</p>
                         </td>
                         <td className="px-2 py-2 text-center font-bold text-[#0F4C5C]">{r.santri.kelas}</td>
-                        <td className="px-3 py-2 text-slate-600 truncate max-w-[150px]">{r.santri.namaOrtu}</td>
                         <td className="px-2.5 py-2 text-center whitespace-nowrap">
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${r.infaq.status === "LUNAS" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
                             {r.infaq.status === "LUNAS" ? "LUNAS" : "BELUM"}
@@ -1508,29 +1677,73 @@ export default function RekapBulananView({
                           )}
                         </td>
                         <td className="px-2.5 py-2 whitespace-nowrap font-semibold text-slate-700">
-                          {r.infaq.tanggalBayar
-                            ? formatTanggalIndo(r.infaq.tanggalBayar, true)
-                            : r.infaq.isLegacyNoDate
-                            ? "Tercatat"
-                            : "—"}
+                          {r.infaq.tanggalBayar ? (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(r)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[#0F5132] font-bold text-[11px] hover:bg-emerald-100"
+                              title="Klik untuk ubah tanggal bayar"
+                            >
+                              📅 {formatTanggalIndo(r.infaq.tanggalBayar, true)}
+                            </button>
+                          ) : r.infaq.isLegacyNoDate ? (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(r, true)}
+                              className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-extrabold text-[10px] hover:bg-amber-100"
+                              title="Data lama belum ada tanggal bayar — klik untuk isi tanggal"
+                            >
+                              📅 Isi Tgl
+                            </button>
+                          ) : (
+                            "—"
+                          )}
                         </td>
-                        <td className="px-2.5 py-2 text-slate-600">{r.infaq.metode || "—"}</td>
-                        <td className="px-3 py-2 text-right font-extrabold whitespace-nowrap">
+                        <td className="px-2.5 py-2 whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            {prevMonths.map((pm) => {
+                              const pRec = resolveInfaqRecordForMonth(r.santri, infaqLogAll, pm, r.defNom);
+                              const pLunas = pRec.status === "LUNAS";
+                              return (
+                                <button
+                                  key={pm}
+                                  type="button"
+                                  onClick={() => openEditModalForMonth(r.santri, pm, r.defNom)}
+                                  title={
+                                    pLunas
+                                      ? `${formatBulanIndo(pm)}: LUNAS${pRec.tanggalBayar ? ` (${formatTanggalIndo(pRec.tanggalBayar, true)})` : ""} — klik untuk edit`
+                                      : `${formatBulanIndo(pm)}: BELUM LUNAS — klik untuk lunasi sekarang`
+                                  }
+                                  className={`px-1.5 py-0.5 rounded-lg text-[10px] font-extrabold border transition ${
+                                    pLunas
+                                      ? "bg-emerald-50 text-[#0F5132] border-emerald-200 hover:bg-emerald-100"
+                                      : "bg-amber-50 text-amber-900 border-amber-300 hover:bg-[#0F5132] hover:text-white hover:border-[#0F5132]"
+                                  }`}
+                                >
+                                  {pLunas ? `✓ ${formatBulanSingkat(pm)}` : formatBulanSingkat(pm)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </td>
+                        <td className="px-2 py-2 text-slate-600 whitespace-nowrap">{r.infaq.metode || "—"}</td>
+                        <td className="px-2.5 py-2 text-right font-extrabold whitespace-nowrap">
                           {r.infaq.status === "LUNAS" ? (
                             <span className="text-[#0F5132]">{formatRupiah(r.infaq.nominal)}</span>
                           ) : (
                             <span className="text-amber-700 font-semibold">-{formatRupiah(r.defNom)}</span>
                           )}
                         </td>
-                        <td className="px-3 py-2 text-slate-600 whitespace-nowrap">{r.infaq.updatedBy || "—"}</td>
-                        <td className="px-3 py-2 text-slate-600 italic truncate max-w-[140px]">{r.infaq.catatan || "—"}</td>
-                        <td className="px-3 py-2 text-center whitespace-nowrap">
+                        <td className="px-2.5 py-2 text-slate-600 whitespace-nowrap max-w-[115px] truncate">{r.infaq.updatedBy || "—"}</td>
+                        <td className="px-2.5 py-2 text-slate-600 italic truncate max-w-[115px]">{r.infaq.catatan || "—"}</td>
+                        <td className="sticky right-0 z-10 bg-white px-2.5 py-2 text-center whitespace-nowrap border-l border-slate-100">
                           <div className="inline-flex items-center gap-1">
                             {r.infaq.status !== "LUNAS" && (
                               <button
                                 type="button"
                                 onClick={() => handleQuickMarkLunas(r)}
                                 className="px-2 py-1 rounded-lg bg-[#0F5132] text-white font-bold text-[10px] hover:bg-[#0c4228]"
+                                title={`Tandai LUNAS hari ini (${formatTanggalIndo(todayWib, true)})`}
                               >
                                 ✓ Lunas
                               </button>
@@ -1548,13 +1761,13 @@ export default function RekapBulananView({
                     ))
                   )}
                   <tr className="bg-emerald-50/75 font-extrabold text-[#0F5132] border-t-2 border-emerald-200">
-                    <td colSpan={4} className="px-3 py-2.5">TOTAL REKAP BULAN {formatBulanIndo(bulan).toUpperCase()}</td>
-                    <td className="px-2.5 py-2.5 text-center">{kpi.lunasCount}/{kpi.totalSantri} Lunas</td>
-                    <td colSpan={2} className="px-2.5 py-2.5 text-[11px]">
-                      Hari ini: {kpi.paidTodayRows.length} ({formatRupiah(kpi.rpHariIni)})
+                    <td colSpan={3} className="px-3 py-2.5">TOTAL {formatBulanIndo(bulan).toUpperCase()}</td>
+                    <td className="px-2.5 py-2.5 text-center whitespace-nowrap">{kpi.lunasCount}/{kpi.totalSantri} Lunas</td>
+                    <td colSpan={3} className="px-2.5 py-2.5 text-[11px] whitespace-nowrap">
+                      Hari ini: {paidTodayAllMonths.length} ({formatRupiah(paidTodayAllMonths.reduce((s, x) => s + x.nominal, 0))})
                     </td>
-                    <td className="px-3 py-2.5 text-right whitespace-nowrap">{formatRupiah(kpi.rpBulanIni)}</td>
-                    <td colSpan={3} className="px-3 py-2.5 text-[11px] text-amber-900">
+                    <td className="px-2.5 py-2.5 text-right whitespace-nowrap">{formatRupiah(kpi.rpBulanIni)}</td>
+                    <td colSpan={3} className="px-2.5 py-2.5 text-[11px] text-amber-900 whitespace-nowrap">
                       Sisa Belum: {formatRupiah(kpi.rpBelum)}
                     </td>
                   </tr>

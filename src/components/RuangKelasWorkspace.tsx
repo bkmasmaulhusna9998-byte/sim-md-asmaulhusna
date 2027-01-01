@@ -19,6 +19,9 @@ import {
   getTodayWib,
   parseQuranList,
   resolveInfaqRecordForMonth,
+  formatBulanSingkat,
+  getPreviousMonths,
+  shiftMonth,
   SUB_KELAS_A_OPTIONS,
   normalizeSubKelasA,
   formatSubKelasALabel,
@@ -216,6 +219,7 @@ export default function RuangKelasWorkspace({
 
   // State khusus tab Atur Infaq & Rekap Bulanan per kelas
   const [filterInfaq, setFilterInfaq] = useState<"SEMUA" | "HARI_INI" | "BELUM" | "LUNAS">("SEMUA");
+  const [infaqBulan, setInfaqBulan] = useState<string>(getCurrentMonthWib());
   const [cariInfaq, setCariInfaq] = useState("");
   const [sendingAlert, setSendingAlert] = useState(false);
   const [waLinksModal, setWaLinksModal] = useState<{ nama: string; noWa: string; url: string }[] | null>(null);
@@ -524,8 +528,8 @@ export default function RuangKelasWorkspace({
   const classNominalDefault = Number(waliTarget?.nominalInfaq || 50000);
   const updaterName = staffUser?.nama || waliTarget?.nama || `Wali Kelas ${kelas}`;
 
-  const toggleInfaqQuick = async (s: any) => {
-    const rec = resolveInfaqRecordForMonth(s, data?.infaqLog || [], currentMonthWib, classNominalDefault);
+  const toggleInfaqQuick = async (s: any, targetBulan = infaqBulan) => {
+    const rec = resolveInfaqRecordForMonth(s, data?.infaqLog || [], targetBulan, classNominalDefault);
     const next = rec.status === "LUNAS" ? "BELUM" : "LUNAS";
     await fetch("/api/sim", {
       method: "POST",
@@ -534,7 +538,7 @@ export default function RuangKelasWorkspace({
         action: "UPDATE_STATUS_INFAQ_SANTRI",
         payload: {
           santriId: s.id,
-          bulan: currentMonthWib,
+          bulan: targetBulan,
           statusInfaqBulanIni: next,
           tanggalBayar: next === "LUNAS" ? todayWib : "",
           nominal: next === "LUNAS" ? classNominalDefault : 0,
@@ -547,8 +551,8 @@ export default function RuangKelasWorkspace({
     onRefresh();
     notify(
       next === "LUNAS"
-        ? `Infaq ${s.nama} ditandai LUNAS hari ini (${formatRupiah(classNominalDefault)}).`
-        : `Infaq ${s.nama} ditandai BELUM LUNAS.`,
+        ? `Infaq ${s.nama} (${formatBulanIndo(targetBulan)}) LUNAS tgl ${formatTanggalIndo(todayWib, true)} (${formatRupiah(classNominalDefault)}).`
+        : `Infaq ${s.nama} (${formatBulanIndo(targetBulan)}) ditandai BELUM LUNAS.`,
       next === "LUNAS" ? "success" : "warning"
     );
   };
@@ -562,10 +566,10 @@ export default function RuangKelasWorkspace({
   const bulkInfaqKelas = async (targetStatus: "LUNAS" | "BELUM") => {
     if (allSantriKelas.length === 0) return;
     const ok = await askConfirm({
-      title: targetStatus === "BELUM" ? `Reset Infaq Kelas ${kelas} (${formatBulanIndo(currentMonthWib)})?` : `Tandai Semua Lunas (Kelas ${kelas})?`,
+      title: targetStatus === "BELUM" ? `Reset Infaq Kelas ${kelas} (${formatBulanIndo(infaqBulan)})?` : `Tandai Semua Lunas Kelas ${kelas} (${formatBulanIndo(infaqBulan)})?`,
       message:
         targetStatus === "BELUM"
-          ? `Seluruh ${allSantriKelas.length} santri di Kelas ${kelas} untuk bulan ${formatBulanIndo(currentMonthWib)} akan diubah menjadi BELUM LUNAS. Riwayat bulan sebelumnya tetap tersimpan aman untuk laporan Bendahara.`
+          ? `Seluruh ${allSantriKelas.length} santri di Kelas ${kelas} untuk bulan ${formatBulanIndo(infaqBulan)} akan diubah menjadi BELUM LUNAS. Riwayat bulan sebelumnya tetap tersimpan aman untuk laporan Bendahara.`
           : `Santri Kelas ${kelas} yang belum lunas akan ditandai LUNAS hari ini (${formatTanggalIndo(todayWib)}) dengan nominal ${formatRupiah(classNominalDefault)}.`,
       confirmText: targetStatus === "BELUM" ? "Ya, Reset Bulan Ini" : "Ya, Tandai Semua Lunas",
       danger: targetStatus === "BELUM",
@@ -578,7 +582,7 @@ export default function RuangKelasWorkspace({
         action: "BULK_STATUS_INFAQ_KELAS",
         payload: {
           kelas,
-          bulan: currentMonthWib,
+          bulan: infaqBulan,
           statusInfaqBulanIni: targetStatus,
           tanggalBayar: targetStatus === "LUNAS" ? todayWib : "",
           nominal: targetStatus === "LUNAS" ? classNominalDefault : 0,
@@ -881,11 +885,19 @@ export default function RuangKelasWorkspace({
   const top3Hadir = [...santriKelas].sort((a, b) => (b.totalHadir || 0) - (a.totalHadir || 0)).slice(0, 3);
   const bottomThree = [...santriKelas].sort((a, b) => (a.totalPoin || 0) - (b.totalPoin || 0)).slice(0, 3);
 
+  const infaqPrevMonths = getPreviousMonths(infaqBulan, 3);
+  const infaqQuickMonths = [...getPreviousMonths(currentMonthWib, 3), currentMonthWib].map((ym) => {
+    const belum = allSantriKelas.filter((s: any) => {
+      const r = resolveInfaqRecordForMonth(s, data?.infaqLog || [], ym, classNominalDefault);
+      return r.status !== "LUNAS";
+    }).length;
+    return { ym, belum };
+  });
   const infaqResolvedMap = new Map<number, ReturnType<typeof resolveInfaqRecordForMonth>>();
   for (const s of allSantriKelas) {
     infaqResolvedMap.set(
       Number(s.id),
-      resolveInfaqRecordForMonth(s, data?.infaqLog || [], currentMonthWib, classNominalDefault)
+      resolveInfaqRecordForMonth(s, data?.infaqLog || [], infaqBulan, classNominalDefault)
     );
   }
   const lunasKelasArr = allSantriKelas.filter((s: any) => infaqResolvedMap.get(Number(s.id))?.status === "LUNAS");
@@ -1961,6 +1973,66 @@ export default function RuangKelasWorkspace({
       {/* ATUR INFAQ PER KELAS (A / B / C) */}
       {subMenu === "infaq" && (
         <div className="space-y-4">
+          <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1 bg-slate-50 p-1 rounded-2xl border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setInfaqBulan(shiftMonth(infaqBulan, -1))}
+                  title="Bulan sebelumnya"
+                  className="w-8 h-8 rounded-xl bg-white hover:bg-emerald-50 text-slate-700 font-extrabold text-sm border border-slate-200"
+                >
+                  ‹
+                </button>
+                <input
+                  type="month"
+                  value={infaqBulan}
+                  onChange={(e) => { if (e.target.value) setInfaqBulan(e.target.value); }}
+                  className="px-2 py-1 text-xs sm:text-sm font-extrabold text-[#0F5132] bg-transparent outline-none cursor-pointer"
+                />
+                <button
+                  type="button"
+                  onClick={() => setInfaqBulan(shiftMonth(infaqBulan, 1))}
+                  title="Bulan berikutnya"
+                  className="w-8 h-8 rounded-xl bg-white hover:bg-emerald-50 text-slate-700 font-extrabold text-sm border border-slate-200"
+                >
+                  ›
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {infaqQuickMonths.map((qm) => {
+                  const active = infaqBulan === qm.ym;
+                  return (
+                    <button
+                      key={qm.ym}
+                      type="button"
+                      onClick={() => setInfaqBulan(qm.ym)}
+                      className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold border transition inline-flex items-center gap-1 ${
+                        active
+                          ? "bg-[#0F5132] text-white border-[#D4AF37] shadow-sm"
+                          : "bg-slate-50 text-slate-700 border-slate-200 hover:border-[#0F5132]"
+                      }`}
+                    >
+                      <span>{formatBulanSingkat(qm.ym)}{qm.ym === currentMonthWib ? " (Ini)" : ""}</span>
+                      {qm.belum > 0 && (
+                        <span className={`px-1.5 rounded-full text-[9px] font-extrabold ${
+                          active ? "bg-[#D4AF37] text-slate-950" : "bg-amber-100 text-amber-900"
+                        }`}>
+                          {qm.belum}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            {infaqBulan !== currentMonthWib && (
+              <span className="text-[11px] font-extrabold px-3 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-900">
+                Sedang mengelola bulan sebelumnya: {formatBulanIndo(infaqBulan)}
+              </span>
+            )}
+          </div>
+
           {/* Ringkasan Bayar Hari Ini & Bulan Ini (siap lapor Bendahara) */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
             <button
@@ -1973,7 +2045,7 @@ export default function RuangKelasWorkspace({
               <p className="text-[11px] font-bold text-emerald-100">{formatRupiah(totalRpHariIni)}</p>
             </button>
             <div className="bg-emerald-50 p-3.5 rounded-2xl border border-emerald-200 shadow-sm">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Lunas ({formatBulanIndo(currentMonthWib)})</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Lunas ({formatBulanIndo(infaqBulan)})</p>
               <p className="text-lg sm:text-2xl font-extrabold text-[#0F5132] mt-0.5">{totalLunasKelas}/{allSantriKelas.length}</p>
               <p className="text-[11px] font-bold text-emerald-800">{formatRupiah(totalRpBulanIni)}</p>
             </div>
@@ -2166,8 +2238,8 @@ export default function RuangKelasWorkspace({
                       {lunas ? (
                         <p className="text-[10px] font-bold text-[#0F5132] mt-1">
                           {rec.tanggalBayar
-                            ? `Dibayar: ${formatTanggalIndo(rec.tanggalBayar, true)} • ${rec.metode || "Tunai"} • ${formatRupiah(rec.nominal)}`
-                            : `Tercatat Lunas • ${formatRupiah(rec.nominal)} (tgl belum diisi)`}
+                            ? `📅 Dibayar: ${formatTanggalIndo(rec.tanggalBayar, true)} • ${rec.metode || "Tunai"} • ${formatRupiah(rec.nominal)}`
+                            : `Tercatat Lunas • ${formatRupiah(rec.nominal)} — klik Detail/Tgl untuk isi tanggal`}
                         </p>
                       ) : s.terakhirAlertInfaq ? (
                         <p className="text-[10px] text-emerald-700 font-semibold mt-0.5">
@@ -2177,6 +2249,39 @@ export default function RuangKelasWorkspace({
                       {rec.catatan && (
                         <p className="text-[10px] text-slate-500 italic truncate">Catatan: {rec.catatan}</p>
                       )}
+                      <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                        <span className="text-[9px] font-bold text-slate-400">Bln lalu:</span>
+                        {infaqPrevMonths.map((pm) => {
+                          const pRec = resolveInfaqRecordForMonth(s, data?.infaqLog || [], pm, classNominalDefault);
+                          const pLunas = pRec.status === "LUNAS";
+                          return (
+                            <button
+                              key={pm}
+                              type="button"
+                              onClick={() =>
+                                setInfaqEditTarget({
+                                  santri: s,
+                                  bulan: pm,
+                                  defaultNominal: classNominalDefault,
+                                  status: "LUNAS",
+                                  tanggalBayar: pRec.tanggalBayar || todayWib,
+                                  nominal: pRec.nominal > 0 ? pRec.nominal : classNominalDefault,
+                                  metode: pRec.metode || "Tunai",
+                                  catatan: pRec.catatan || "",
+                                })
+                              }
+                              title={pLunas ? `${formatBulanIndo(pm)}: LUNAS (${formatTanggalIndo(pRec.tanggalBayar, true)})` : `Klik untuk lunasi ${formatBulanIndo(pm)}`}
+                              className={`px-1.5 py-0.5 rounded-lg text-[9.5px] font-extrabold border transition ${
+                                pLunas
+                                  ? "bg-emerald-50 text-[#0F5132] border-emerald-200"
+                                  : "bg-amber-50 text-amber-900 border-amber-300 hover:bg-[#0F5132] hover:text-white hover:border-[#0F5132]"
+                              }`}
+                            >
+                              {pLunas ? `✓ ${formatBulanSingkat(pm)}` : `${formatBulanSingkat(pm)}: Belum`}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     <div className="flex flex-col gap-1.5 shrink-0">
@@ -2196,7 +2301,7 @@ export default function RuangKelasWorkspace({
                         onClick={() =>
                           setInfaqEditTarget({
                             santri: s,
-                            bulan: currentMonthWib,
+                            bulan: infaqBulan,
                             defaultNominal: classNominalDefault,
                             status: rec.status,
                             tanggalBayar: rec.tanggalBayar || todayWib,
@@ -2269,6 +2374,7 @@ export default function RuangKelasWorkspace({
           fixedKelas={kelas}
           initialSubTab={rekapInitTab}
           initialFilter={rekapInitFilter}
+          initialBulan={infaqBulan}
           data={data}
           staffUser={staffUser}
           onRefresh={onRefresh}

@@ -5,6 +5,8 @@ import {
   METODE_INFAQ,
   formatBulanIndo,
   formatRupiah,
+  formatTanggalIndo,
+  getCurrentMonthWib,
   getTodayWib,
 } from "@/lib/constants";
 import { useToast } from "@/components/ToastSystem";
@@ -32,9 +34,11 @@ export default function InfaqDetailModal({
   onSaved: () => void;
 }) {
   const { notify } = useToast();
+  const todayWib = getTodayWib();
+  const isPrevMonth = target.bulan < getCurrentMonthWib();
   const [status, setStatus] = useState<"LUNAS" | "BELUM">(target.status);
   const [tanggalBayar, setTanggalBayar] = useState<string>(
-    target.tanggalBayar || getTodayWib()
+    target.tanggalBayar || todayWib
   );
   const [nominal, setNominal] = useState<string>(
     String(target.nominal > 0 ? target.nominal : target.defaultNominal || 50000)
@@ -93,7 +97,7 @@ export default function InfaqDetailModal({
         <div className="px-5 py-4 bg-gradient-to-r from-[#0F5132] to-[#0F4C5C] text-white flex items-center justify-between">
           <div className="min-w-0">
             <p className="text-[10px] font-bold uppercase tracking-widest text-[#E6C768]">
-              Catat Pembayaran • {formatBulanIndo(target.bulan)}
+              {isPrevMonth ? "Pelunasan Bulan Sebelumnya" : "Catat Pembayaran"} • {formatBulanIndo(target.bulan)}
             </p>
             <h3 className="text-base font-extrabold truncate">{target.santri.nama}</h3>
             <p className="text-[11px] text-emerald-100">
@@ -111,7 +115,7 @@ export default function InfaqDetailModal({
 
         <div className="p-5 space-y-3.5">
           <div>
-            <label className="text-xs font-bold text-slate-700">Status Pembayaran Bulan Ini</label>
+            <label className="text-xs font-bold text-slate-700">Status Pembayaran ({formatBulanIndo(target.bulan)})</label>
             <div className="grid grid-cols-2 gap-2 mt-1.5">
               <button
                 type="button"
@@ -142,7 +146,18 @@ export default function InfaqDetailModal({
             <div className="space-y-3 pt-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-slate-700">Tanggal Bayar</label>
+                  <div className="flex items-center justify-between gap-1">
+                    <label className="text-xs font-bold text-slate-700">Tanggal Bayar</label>
+                    {tanggalBayar !== todayWib && (
+                      <button
+                        type="button"
+                        onClick={() => setTanggalBayar(todayWib)}
+                        className="text-[10px] font-extrabold text-[#0F5132] underline"
+                      >
+                        Hari Ini
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="date"
                     required
@@ -150,6 +165,9 @@ export default function InfaqDetailModal({
                     onChange={(e) => setTanggalBayar(e.target.value)}
                     className="app-input w-full mt-1 px-3 py-2 rounded-2xl border border-slate-200 text-xs font-bold text-[#0F5132] bg-white"
                   />
+                  <p className="text-[10px] text-slate-500 mt-0.5">
+                    Tampil: <b>{formatTanggalIndo(tanggalBayar, true)}</b>
+                  </p>
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-700">Nominal (Rp)</label>
